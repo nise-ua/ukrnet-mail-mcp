@@ -4,8 +4,9 @@ from email import policy
 from email.parser import BytesHeaderParser
 from email.utils import getaddresses
 from .limits import bounded_mail_operation
+from .fetch_validation import header_section_matches
+from .thread_ids import MESSAGE_ID as _MESSAGE_ID
 
-_MESSAGE_ID = re.compile(r'<[^<>@\s\x00-\x1f\x7f]+@[^<>@\s\x00-\x1f\x7f]+>')
 _ADDRESS = re.compile(r'^[^\s@<>(),;:\[\]"\\]+@[^\s@<>(),;:\[\]"\\]+$')
 
 
@@ -39,7 +40,9 @@ def register_reply_tool(server, store, open_mailbox, error):
                 return {'error': 'Message no longer exists or the server returned an invalid response.'}
             i, part = parts[0]
             suffix = data[i + 1] if i + 1 < len(data) and isinstance(data[i + 1], bytes) else b''
-            if not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', part[0] + suffix, re.I) or len(part[1]) >= 16384:
+            if (not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', part[0] + suffix, re.I)
+                or not header_section_matches(part[0], (b'FROM', b'REPLY-TO', b'TO', b'CC', b'SUBJECT', b'MESSAGE-ID', b'REFERENCES', b'IN-REPLY-TO'))
+                or len(part[1]) >= 16384):
                 return {'error': 'Message headers are invalid or too large to prepare a safe reply.'}
             headers = BytesHeaderParser(policy=policy.default).parsebytes(part[1])
             recipients = _addresses(headers, 'Reply-To') if headers.get_all('Reply-To') else _addresses(headers, 'From')

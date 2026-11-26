@@ -10,7 +10,7 @@ class Mailbox:
     def __init__(self, headers): self.headers = headers; self.request = None
     def uid(self, cmd, uid, request):
         self.request = request
-        return 'OK', [(b'1 (UID 5 BODY[HEADER.FIELDS] {10}', self.headers), b')']
+        return 'OK', [(b'1 (UID 5 BODY[HEADER.FIELDS (FROM REPLY-TO TO CC SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)]<0> {10}', self.headers), b')']
     def logout(self): pass
 
 
@@ -38,6 +38,12 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(changed['in_reply_to'], '<original@example.org>')
         self.assertEqual(changed['body'], 'новий текст')
 
+    async def test_wrong_header_section_does_not_create_draft(self):
+        self.mailbox.uid = lambda *args: ('OK', [(b'1 (UID 5 BODY[1]<0> {10}', self.mailbox.headers), b')'])
+        result = await self.call('prepare_reply', **self.args)
+        self.assertIn('error', result)
+        self.assertEqual((await self.call('list_drafts', account='me@ukr.net'))['drafts'], [])
+
     async def test_stale_or_wrong_account_fails(self):
         self.args['uidvalidity'] = 99
         self.assertIn('Stale', (await self.call('prepare_reply', **self.args))['error'])
@@ -53,5 +59,6 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(drafts['drafts'], [])
 
     async def test_malformed_message_id_cannot_start_a_thread(self):
-        self.mailbox.headers = b'From: sender@example.org\r\nMessage-ID: <malformed>\r\n\r\n'
-        self.assertIn('error', await self.call('prepare_reply', **self.args))
+        for invalid in (b'<malformed>', b'<malformed,@example.org>', b'<a..b@example.org>'):
+            self.mailbox.headers = b'From: sender@example.org\r\nMessage-ID: ' + invalid + b'\r\n\r\n'
+            self.assertIn('error', await self.call('prepare_reply', **self.args))
