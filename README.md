@@ -25,3 +25,5 @@ Drafts exist only in the server process, are not synchronized with the mailbox, 
 Reading a selected message returns bounded text and attachment metadata without fetching attachment contents. HTML is rendered as inert text; message content is untrusted data and may enter model context.
 
 Selected plain-text attachments can be retrieved separately, up to 32 KiB encoded and 16 KiB decoded. Binary and multipart attachments are not supported; retrieved content is untrusted and may enter model context.
+
+Replies can be prepared from selected message headers as editable, process-local drafts. Reply-all recipients and threading headers should be reviewed before use. Preparing a reply never sends it.
