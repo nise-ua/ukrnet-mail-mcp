@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ukrnet-mail-mcp"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["mcp==1.25.0", "keyring==25.7.0"]
+
+[project.scripts]
+ukrnet-mail = "ukrnet_mail.server:main"
+ukrnet-mail-setup = "ukrnet_mail.setup:main"
+
+[tool.setuptools.packages.find]
+include = ["ukrnet_mail*"]
