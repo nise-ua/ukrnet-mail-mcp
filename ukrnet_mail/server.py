@@ -6,6 +6,7 @@ from email import policy
 from email.parser import BytesHeaderParser
 
 from .credentials import get_password
+from .attachments import register_attachment_tools
 from .mime_read import parse_structure, describe, render
 from .drafts import register_draft_tools
 from mcp.server.fastmcp import FastMCP
@@ -225,6 +226,8 @@ def read_message(account: str, reference_account: str, mailbox: str, uid: int, u
             try: client.logout()
             except Exception: pass
 
+
+register_attachment_tools(server, _open_mailbox, _error)
 
 def main():
     server.run(transport='stdio')
