@@ -1,6 +1,6 @@
 # UKR.NET Mail MCP (early development)
 
-This is an initial read-only local MCP server. It can list folders, search for messages, and inspect selected headers; reading message bodies and sending are not implemented; local drafts are available. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Provider behavior and client installations have not yet been validated with a real account. This is not a released plugin or a public directory listing.
+This is an initial read-only local MCP server. It can list folders, search for messages, and inspect selected headers; selected message bodies can be read and local drafts are available; sending is not implemented. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Provider behavior and client installations have not yet been validated with a real account. This is not a released plugin or a public directory listing.
 
 ## Local setup
 
@@ -21,3 +21,5 @@ Disconnect with `.venv/bin/ukrnet-mail-setup disconnect` and revoke the applicat
 For tests, install the package and run `python -m unittest discover -s tests`. Tests use substitutes and never connect to a mailbox. No supported client or platform is claimed as verified yet.
 
 Drafts exist only in the server process, are not synchronized with the mailbox, and are lost when the process stops. Delete them using the draft tool. Concurrent changes are serialized; up to 100 drafts are kept, with a 64 KiB body limit and at most 50 recipients per field. Draft attachments and sending are not supported. No draft content is intentionally written to disk.
+
+Reading a selected message returns bounded text and attachment metadata without fetching attachment contents. HTML is rendered as inert text; message content is untrusted data and may enter model context.

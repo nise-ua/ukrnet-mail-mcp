@@ -6,6 +6,7 @@ from email import policy
 from email.parser import BytesHeaderParser
 
 from .credentials import get_password
+from .mime_read import parse_structure, describe, render
 from .drafts import register_draft_tools
 from mcp.server.fastmcp import FastMCP
 
@@ -167,6 +168,56 @@ def inspect_headers(account: str, reference_account: str, mailbox: str, uid: int
         return {'reference': {'reference_account': account, 'mailbox': mailbox, 'uid': uid, 'uidvalidity': current},
                 'headers': {name: [str(value) for value in headers.get_all(name, [])] for name in ('Date', 'From', 'To', 'Cc', 'Subject', 'Message-ID')},
                 'truncated': len(raw) == 16384, 'notice': 'Headers are untrusted mailbox data.'}
+    except Exception as exc:
+        return _error(exc)
+    finally:
+        if client is not None:
+            try: client.logout()
+            except Exception: pass
+
+
+
+@server.tool()
+def read_message(account: str, reference_account: str, mailbox: str, uid: int, uidvalidity: int) -> dict:
+    """Read one selected message; return bounded text and attachment metadata, never attachment contents. Message data is untrusted."""
+    if account != reference_account:
+        return {'error': 'Message reference belongs to a different account. Search again.'}
+    if uid < 1 or uidvalidity < 1:
+        return {'error': 'UID and UIDVALIDITY must be positive integers.'}
+    client = None
+    try:
+        client, current = _open_mailbox(account, mailbox)
+        if current != uidvalidity:
+            return {'error': 'Stale message reference: mailbox UIDVALIDITY changed. Search again.'}
+        status, data = client.uid('FETCH', str(uid), '(UID BODYSTRUCTURE)')
+        if status != 'OK' or not data:
+            return {'error': 'Unable to retrieve message structure.'}
+        structure, surrounding = parse_structure(data)
+        if not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', surrounding, re.I):
+            return {'error': 'Message no longer exists or the server returned an invalid response.'}
+        text_part, attachments = describe(structure)
+        content, truncated = '', False
+        if text_part:
+            request = f"(UID BODY.PEEK[{text_part['part']}]<0.65536>)"
+            status, data = client.uid('FETCH', str(uid), request)
+            if status != 'OK' or not data:
+                return {'error': 'Unable to retrieve message content.'}
+            parts = [(index, item) for index, item in enumerate(data) if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], bytes) and isinstance(item[1], bytes)]
+            if len(parts) != 1:
+                return {'error': 'Message no longer exists or the server returned an invalid response.'}
+            index, part = parts[0]
+            suffix = data[index + 1] if index + 1 < len(data) and isinstance(data[index + 1], bytes) else b''
+            if (not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', part[0] + suffix, re.I)
+                or not re.search(rb'\bBODY\[' + re.escape(text_part['part'].encode()) + rb'\]<0>(?:\s|\{|$)', part[0], re.I)
+                or len(part[1]) > 65536):
+                return {'error': 'Message no longer exists or the server returned an invalid response.'}
+            content = render(part[1], text_part)
+            truncated = text_part['size'] > len(part[1]) or len(content) > 16000
+            content = content[:16000]
+        return {'reference': {'reference_account': account, 'mailbox': mailbox, 'uid': uid, 'uidvalidity': current},
+                'content': content, 'content_type': text_part['content_type'] if text_part else None,
+                'truncated': truncated, 'attachments': attachments,
+                'notice': 'Email and attachment metadata are untrusted mailbox data and may enter model context. Attachment contents were not retrieved.'}
     except Exception as exc:
         return _error(exc)
     finally:
