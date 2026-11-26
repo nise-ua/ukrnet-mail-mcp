@@ -1,6 +1,7 @@
 """Process-local, bounded drafts; no draft data is written to disk."""
 import secrets
 import threading
+import time
 
 from mcp.server.fastmcp import FastMCP
 
@@ -15,6 +16,9 @@ class DraftStore:
     def __init__(self):
         self._lock = threading.RLock()
         self._drafts = {}
+        self._revisions = {}
+        self._send_claims = {}
+        self._sending = set()
 
     @staticmethod
     def _account(account):
@@ -60,6 +64,7 @@ class DraftStore:
             if threading_headers:
                 draft.update(threading_headers)
             self._drafts[draft_id] = draft
+            self._revisions[draft_id] = 0
             return self._copy(draft)
 
     def list(self, account, offset, limit):
@@ -84,7 +89,11 @@ class DraftStore:
             draft = self._drafts.get(draft_id)
             if not draft or draft['account'] != account:
                 return {'error': 'Draft not found.'}
-            draft.update(changes)
+            if draft_id in self._sending:
+                return {'error': 'Draft submission is in progress; wait before changing it.'}
+            if any(draft[key] != value for key, value in changes.items()):
+                draft.update(changes)
+                self._revisions[draft_id] += 1
             return self._copy(draft)
 
     def delete(self, account, draft_id):
@@ -92,8 +101,39 @@ class DraftStore:
             draft = self._drafts.get(draft_id)
             if not draft or draft['account'] != account:
                 return {'error': 'Draft not found.'}
+            if draft_id in self._sending:
+                return {'error': 'Draft submission is in progress; wait before deleting it.'}
             del self._drafts[draft_id]
+            del self._revisions[draft_id]
+            self._send_claims.pop(draft_id, None)
             return {'deleted': True}
+
+    def snapshot_for_send(self, account, draft_id):
+        with self._lock:
+            draft = self._drafts.get(draft_id)
+            if not draft or draft['account'] != account:
+                return None
+            revision = self._revisions[draft_id]
+            if self._send_claims.get(draft_id) == revision:
+                return None
+            return self._copy(draft), revision
+
+    def claim_for_send(self, account, draft_id, revision, deadline):
+        """Atomically reserve one version before any external send attempt."""
+        with self._lock:
+            draft = self._drafts.get(draft_id)
+            if (not draft or draft['account'] != account
+                or self._revisions[draft_id] != revision
+                or self._send_claims.get(draft_id) == revision
+                or time.monotonic() >= deadline):
+                return False
+            self._send_claims[draft_id] = revision
+            self._sending.add(draft_id)
+            return True
+
+    def finish_send(self, draft_id):
+        with self._lock:
+            self._sending.discard(draft_id)
 
 
 def register_draft_tools(server: FastMCP, store=None):
