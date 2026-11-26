@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Opt-in live UKR.NET checks. Never run as part of the automated test suite."""
+import argparse
+from email.message import EmailMessage
+from email.utils import make_msgid
+import imaplib
+import re
+import smtplib
+import ssl
+import sys
+
+from ukrnet_mail.credentials import get_password
+
+
+ACCOUNT = re.compile(r'^[a-z0-9][a-z0-9._+-]*@ukr\.net$')
+
+
+def run(account, password, send_self=False, confirm=None):
+    """Check verified TLS/authentication; optionally send exactly one message to self."""
+    if not ACCOUNT.fullmatch(account):
+        raise ValueError('Enter the dedicated lowercase UKR.NET account address.')
+    if not password:
+        raise ValueError('No application password found in the local Keychain.')
+    context = ssl.create_default_context()
+    imap = imaplib.IMAP4_SSL('imap.ukr.net', 993, ssl_context=context, timeout=30)
+    try:
+        imap.login(account, password)
+        print('IMAP TLS and authentication: passed')
+    finally:
+        try: imap.logout()
+        except Exception: pass
+    with smtplib.SMTP_SSL('smtp.ukr.net', 465, context=context, timeout=30) as smtp:
+        smtp.login(account, password)
+        print('SMTP TLS and authentication: passed')
+        if not send_self:
+            print('Self-send: skipped; enable explicitly to test Unicode and sent-folder behavior.')
+            return
+        if confirm != account:
+            raise ValueError('Self-send cancelled: confirmation did not exactly match the account.')
+        message = EmailMessage()
+        message['From'] = account
+        message['To'] = account
+        message['Subject'] = 'UKR.NET integration test — Привіт'
+        message['Message-ID'] = make_msgid(domain='ukr.net')
+        message.set_content('Dedicated account self-test: Привіт, Україно!')
+        # One SMTP submission, with no retries and no append to Sent.
+        refused = smtp.send_message(message, from_addr=account, to_addrs=[account])
+        if refused:
+            print('SMTP reported recipient refusal; do not automatically retry.')
+        else:
+            print('SMTP accepted one self-addressed message; acceptance is not delivery.')
+        print('Manually verify Unicode and count matching messages in Inbox and Sent; do not append a copy.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Opt-in provider check for a dedicated UKR.NET account.')
+    parser.add_argument('--send-self', action='store_true', help='allow one explicitly confirmed message addressed only to the same account')
+    args = parser.parse_args()
+    if not sys.stdin.isatty():
+        print('Run this check interactively in a local terminal.', file=sys.stderr)
+        return 2
+    account = input('Dedicated lowercase UKR.NET address: ').strip()
+    if not ACCOUNT.fullmatch(account):
+        print('Invalid dedicated account address.', file=sys.stderr)
+        return 2
+    confirm = None
+    if args.send_self:
+        print('This will submit one test email to this same account. No retry or Sent-folder append will occur.')
+        confirm = input('Type the same account address to confirm: ').strip()
+        if confirm != account:
+            print('Self-send cancelled.', file=sys.stderr)
+            return 2
+    try:
+        run(account, get_password(account), args.send_self, confirm)
+    except Exception:
+        # Provider exception strings can include credentials or mailbox contents.
+        print('Provider check failed or outcome was ambiguous. Check access, network, certificates and application password; do not automatically retry a send.', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

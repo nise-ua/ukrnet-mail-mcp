@@ -1,0 +1,41 @@
+# Provider validation and release preparation
+
+**Status: no release is ready.** No real UKR.NET provider test, clean client matrix, supported marketplace distribution, dependency lock with hashes, or release build has been verified. Do not advertise the package as released, claim a supported client or publish a marketplace entry until these checks pass. Sending through the MCP server is currently disabled on all surfaces.
+
+## Optional provider checks
+
+Use a dedicated UKR.NET test account and a dedicated application password, never a primary password. Enable external mail access and store the app password through the local masked setup flow described in README. The checker uses that account's local Keychain entry; it does not accept credentials in command arguments or write them to logs. Run from the checkout after installing the package:
+
+```sh
+.venv/bin/python scripts/provider_check.py
+```
+
+The default check verifies TLS certificate and hostname checks and authenticates to IMAP and SMTP; it sends nothing. Use the following only when explicitly ready to submit **one** test message to that same account:
+
+```sh
+.venv/bin/python scripts/provider_check.py --send-self
+```
+
+The script asks you to type the dedicated address again before connecting. It sends only to that address, uses Unicode in subject and body, does not append to Sent, and never retries. SMTP acceptance is not delivery. If the outcome is ambiguous, inspect the account before deciding whether to send again. Manually check the Inbox and Sent folder for the test message, Unicode rendering, and the number of copies. Record whether the provider automatically creates a Sent copy; **never enable an IMAP Sent append until this behavior has been verified and duplicate prevention designed and tested**. This check does not delete test messages.
+
+These manual checks are still required and are not automated by the checker:
+
+- **Sender restrictions:** consult current provider guidance and, only using the dedicated account and a self-addressed test message, conduct a separately confirmed controlled test of an alternate From/envelope sender. Record whether a rejection occurs and at which protocol step; successful MAIL FROM alone does not establish final acceptance. Never target an unrelated recipient.
+- **Revocation:** revoke the dedicated app password in UKR.NET, then repeat the default authentication check and verify that it fails. Create a new dedicated password for any subsequent testing and replace the Keychain entry. A failed test can have other causes, so corroborate that the provider revoked the credential.
+- **Sending and client approvals:** the self-send script does not exercise the MCP server's approval flow. Before any send tool is enabled, test exact-payload approval, expiry, replay, changes, automatic-approval modes and uncertain SMTP outcomes on each claimed client surface.
+- **Client and platform compatibility:** follow the per-surface checklist in [CLIENTS.md](CLIENTS.md). Record versions and evidence; no client is currently verified.
+
+Record the test date, OS, Python and client versions, configuration, results, and any provider behavior without recording passwords, mailbox content, message IDs, or other personal data. Never add provider credentials or raw messages to the repository.
+
+## Release readiness
+
+1. Resolve all open release and security tickets, including a safe approval mechanism and the provider and client tests above. Explicitly disclose remaining unsupported features and runtimes.
+2. Review all direct and transitive dependencies, their licenses and advisories. Direct dependencies in `pyproject.toml` are pinned, but transitive dependencies and build tools are not locked. Generate and review a complete, hash-pinned lock for each supported runtime and platform before release. Do not claim a reproducible dependency install until that is done.
+3. From a clean checkout of a specific commit, create a clean build environment using reviewed, locked build tools and dependencies. Run the complete automated suite, build artifacts twice under documented equivalent environments, and compare artifact hashes; investigate differences. Verify a clean installation and an MCP stdio connection from the built artifact on each claimed platform and client. Preserve build commands, Python version, dependency hashes and artifact checksums alongside release notes.
+4. Establish a real security contact and private vulnerability-reporting channel before publishing. Document where to send reports, expected acknowledgement, how to disclose responsibly, and how fixes will be coordinated. Do not publish a placeholder contact as if monitored.
+5. Create a versioned tag and release only after the maintainer confirms the repository, publisher identity, version, license, release notes, checksums, disclosure contact, and review evidence. Publish only approved artifacts from that exact commit. The repository and marketplace are not yet published; no public-directory listing is implied.
+6. For an update, review the release notes, version, source and hashes, back up any needed local setup, and reinstall the chosen version in a fresh environment; restart the client and re-run its connection check. The project currently has no automatic update channel.
+
+## Uninstall and credential revocation
+
+Use `.venv/bin/ukrnet-mail-setup disconnect` to remove the saved Keychain item. Separately revoke the app password in UKR.NET; deleting the local item does not revoke provider access. Remove the client MCP configuration, the virtual environment, and the checkout when no longer needed. Removing the server or Keychain item cannot recall email content already sent to a model provider or held in client history.
