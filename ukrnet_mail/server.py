@@ -6,6 +6,7 @@ from email import policy
 from email.parser import BytesHeaderParser
 
 from .credentials import get_password
+from .conversation import register_conversation_tool
 from .reply import register_reply_tool
 from .attachments import register_attachment_tools
 from .mime_read import parse_structure, describe, render
@@ -231,6 +232,8 @@ def read_message(account: str, reference_account: str, mailbox: str, uid: int, u
 register_attachment_tools(server, _open_mailbox, _error)
 
 register_reply_tool(server, draft_store, _open_mailbox, _error)
+
+register_conversation_tool(server, _open_mailbox, _error)
 
 def main():
     server.run(transport='stdio')
