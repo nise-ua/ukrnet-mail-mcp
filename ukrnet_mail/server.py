@@ -10,6 +10,7 @@ from .bounded_imap import BoundedIMAP4SSL
 from .limits import bounded_mail_operation, acquire_search_session
 from .fetch_validation import header_section_matches
 from .search import search_page
+from .recent import register_recent_tool
 from .search_cursors import MAX_SEARCH_SESSIONS, issue_cursor, take_cursor
 from .drafts import register_draft_tools
 from .reply import register_reply_tool
@@ -250,6 +251,7 @@ def read_message(account: str, reference_account: str, mailbox: str, uid: int, u
             except Exception: pass
 
 
+register_recent_tool(server, _open_mailbox, _error, lambda: globals().get('default_account', ''))
 register_attachment_tools(server, _open_mailbox, _error)
 register_reply_tool(server, draft_store, _open_mailbox, _error)
 register_conversation_tool(server, _open_mailbox, _error)
