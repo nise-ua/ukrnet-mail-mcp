@@ -1,6 +1,8 @@
 """Offline safety tests for the optional live provider checker."""
 import importlib.util
 import io
+import os
+import ssl
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -37,6 +39,17 @@ class ProviderCheckTests(unittest.TestCase):
     def setUp(self):
         FakeSMTP.instances.clear()
         FakeIMAP.instances.clear()
+
+    @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
+    @patch.object(provider.imaplib, 'IMAP4_SSL', FakeIMAP)
+    def test_check_uses_trusted_roots_when_python_has_no_ca_store(self):
+        paths = ssl.get_default_verify_paths()._replace(cafile=None, capath=None)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with patch.dict(os.environ, clear=True), patch('ssl.get_default_verify_paths', return_value=paths), patch('ssl.create_default_context', return_value=context):
+            provider.run('person@ukr.net', 'secret')
+        self.assertGreater(FakeIMAP.instances[0].context.cert_store_stats()['x509_ca'], 0)
+        self.assertTrue(FakeSMTP.instances[0].context.check_hostname)
+        self.assertEqual(FakeSMTP.instances[0].context.verify_mode, ssl.CERT_REQUIRED)
 
     @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
     @patch.object(provider.imaplib, 'IMAP4_SSL', FakeIMAP)

@@ -4,10 +4,13 @@ import argparse
 from email.message import EmailMessage
 from email.utils import make_msgid
 import imaplib
+import os
 import re
 import smtplib
 import ssl
 import sys
+
+import certifi
 
 from ukrnet_mail.credentials import get_password
 
@@ -22,6 +25,12 @@ def run(account, password, send_self=False, confirm=None):
     if not password:
         raise ValueError('No application password found in the local Keychain.')
     context = ssl.create_default_context()
+    paths = ssl.get_default_verify_paths()
+    if (not paths.cafile and not paths.capath
+        and paths.openssl_cafile_env not in os.environ
+        and paths.openssl_capath_env not in os.environ
+        and context.cert_store_stats()['x509_ca'] == 0):
+        context.load_verify_locations(cafile=certifi.where())
     imap = imaplib.IMAP4_SSL('imap.ukr.net', 993, ssl_context=context, timeout=30)
     try:
         imap.login(account, password)
