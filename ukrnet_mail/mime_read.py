@@ -5,6 +5,7 @@ import quopri
 import re
 from email.header import decode_header, make_header
 from html.parser import HTMLParser
+from urllib.parse import unquote_to_bytes
 
 
 class InvalidStructure(ValueError):
@@ -83,6 +84,44 @@ def _params(value):
     return {str(value[i]).lower(): str(value[i + 1]) for i in range(0, len(value) - 1, 2) if value[i] is not None and value[i + 1] is not None}
 
 
+def _filename(*groups):
+    """Recognize ordinary and RFC 2231 encoded or continued filenames."""
+    for params in groups:
+        for name in ('filename', 'name'):
+            matching = {k: v for k, v in params.items() if k == name or k.startswith(name + '*')}
+            if not matching:
+                continue
+            value = matching.get(name) or matching.get(name + '*')
+            encoded = name + '*' in matching and name not in matching
+            if value is None:
+                pieces = []
+                index = 0
+                while True:
+                    key = name + '*' + str(index)
+                    encoded_key = key + '*'
+                    if encoded_key in matching:
+                        encoded = True
+                        pieces.append(matching[encoded_key])
+                    elif key in matching:
+                        pieces.append(matching[key])
+                    else:
+                        break
+                    index += 1
+                value = ''.join(pieces)
+            if encoded:
+                charset, sep, rest = value.partition("'")
+                if sep and "'" in rest:
+                    _, _, value = rest.partition("'")
+                else:
+                    charset = 'utf-8'
+                try:
+                    value = unquote_to_bytes(value).decode(charset or 'utf-8', 'replace')
+                except LookupError:
+                    value = unquote_to_bytes(value).decode('utf-8', 'replace')
+            return value or 'unnamed attachment'
+    return None
+
+
 def describe(structure):
     attachments, texts = [], []
     def walk(node, path, depth):
@@ -98,7 +137,7 @@ def describe(structure):
             disposition = node[i + 2] if len(node) > i + 2 else None
             disp = disposition[0].lower() if isinstance(disposition, list) and disposition and isinstance(disposition[0], str) else ''
             disp_params = _params(disposition[1]) if isinstance(disposition, list) and len(disposition) > 1 else {}
-            filename = disp_params.get('filename') or params.get('name')
+            filename = _filename(disp_params, params)
             if disp == 'attachment' or filename:
                 if filename:
                     try: filename = str(make_header(decode_header(filename)))
@@ -116,7 +155,7 @@ def describe(structure):
         disposition = node[disposition_index] if len(node) > disposition_index else None
         disp = disposition[0].lower() if isinstance(disposition, list) and disposition and isinstance(disposition[0], str) else ''
         disp_params = _params(disposition[1]) if isinstance(disposition, list) and len(disposition) > 1 else {}
-        filename = disp_params.get('filename') or params.get('name')
+        filename = _filename(disp_params, params)
         if filename:
             try: filename = str(make_header(decode_header(filename)))
             except (ValueError, LookupError): pass
@@ -150,7 +189,11 @@ def render(raw, info):
     encoding = info['encoding']
     if encoding == 'base64':
         try: raw = base64.b64decode(raw, validate=False)
-        except (ValueError, binascii.Error): raw = base64.b64decode(raw[:len(raw) // 4 * 4], validate=False)
+        except (ValueError, binascii.Error):
+            # A bounded IMAP partial can end mid-quantum. MIME line breaks do
+            # not count toward base64's four-character quantum.
+            encoded = re.sub(rb'[^A-Za-z0-9+/]', b'', raw)
+            raw = base64.b64decode(encoded[:len(encoded) // 4 * 4], validate=False)
     elif encoding == 'quoted-printable': raw = quopri.decodestring(raw)
     elif encoding not in ('7bit', '8bit', 'binary', ''): raise InvalidStructure()
     try: text = raw.decode(info['charset'], 'replace')

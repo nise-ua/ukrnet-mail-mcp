@@ -1,3 +1,4 @@
+import base64
 import json
 import unittest
 from unittest.mock import patch
@@ -6,6 +7,39 @@ from ukrnet_mail.server import server
 
 
 class ReadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rfc2231_named_inline_parts_are_not_read_implicitly(self):
+        for parameter, expected in ((b'"FILENAME*" "utf-8\'\'private%20file.txt"', 'private file.txt'), (b'"FILENAME*0*" "utf-8\'\'private%20" "FILENAME*1*" "file.txt"', 'private file.txt')):
+            class Mailbox:
+                def login(self, *args): pass
+                def select(self, *args, **kwargs): return 'OK', [b'1']
+                def response(self, name): return name, [b'123']
+                def uid(self, command, uid, request):
+                    if 'BODYSTRUCTURE' not in request:
+                        raise AssertionError('Named attachment content must not be fetched')
+                    return 'OK', [b'1 (UID 5 BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 10 1 NIL ("INLINE" (' + parameter + b')) NIL))']
+                def logout(self): pass
+            with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=Mailbox()):
+                result = await server.call_tool('read_message', {'account': 'person@ukr.net', 'reference_account': 'person@ukr.net', 'mailbox': 'INBOX', 'uid': 5, 'uidvalidity': 123})
+            payload = json.loads(result[0].text)
+            self.assertEqual(payload['content'], '')
+            self.assertEqual(payload['attachments'][0]['filename'], expected)
+
+    async def test_large_line_wrapped_base64_returns_truncated_text(self):
+        class Mailbox:
+            def login(self, *args): pass
+            def select(self, *args, **kwargs): return 'OK', [b'1']
+            def response(self, name): return name, [b'123']
+            def uid(self, command, uid, request):
+                if 'BODYSTRUCTURE' in request:
+                    return 'OK', [b'1 (UID 5 BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "BASE64" 135100 2000 NIL NIL NIL))']
+                return 'OK', [(b'1 (UID 5 BODY[1]<0> {65536}', base64.encodebytes(b'a' * 100000)[:65536]), b')']
+            def logout(self): pass
+        with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=Mailbox()):
+            result = await server.call_tool('read_message', {'account': 'person@ukr.net', 'reference_account': 'person@ukr.net', 'mailbox': 'INBOX', 'uid': 5, 'uidvalidity': 123})
+        payload = json.loads(result[0].text)
+        self.assertEqual(payload['content'], 'a' * 16000)
+        self.assertTrue(payload['truncated'])
+
     async def test_reads_unicode_and_attachment_metadata_without_attachment_content(self):
         class Mailbox:
             def __init__(self): self.requests = []
