@@ -1,6 +1,8 @@
 # Marketplace research and status
 
-Research date: 2026-11-26. This is a planning record, not a claim that the project is eligible, submitted, approved, published or listed. The repository has no configured Git remote, plugin or marketplace manifest, MCP bundle, or license file at the time of this review. Provider and client validation and a release are still pending. Sending is disabled and must not appear in listing claims. Recheck vendor rules and account permissions before taking any publication action.
+Last checked: 2026-11-28. This is a planning record, not a claim that the project is eligible, submitted, approved, published or listed. The repository has no configured Git remote, release tag, plugin or marketplace manifest, MCP bundle, or license file at the time of this review. Provider validation and a release are still pending. Do not advertise sending as available in marketplace materials. Recheck vendor rules and account permissions before taking any publication action.
+
+Ticket 09 records a fresh macOS arm64 wheel installation and a Codex app-server connection using simulated IMAP, as well as earlier approval tests with simulated SMTP. It does not establish marketplace installation or real-provider behavior. Ticket 10 remains open and blocks publication. Claude and Cursor validation was deferred by the user; do not claim those distribution channels have been tested.
 
 ## OpenAI: community and public directory
 
