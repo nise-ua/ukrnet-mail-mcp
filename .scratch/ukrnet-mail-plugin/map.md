@@ -1,0 +1,24 @@
+# UKR.NET mail plugin ticket map
+
+Source: spec.md
+
+Work the frontier: tickets whose blockers are complete.
+
+| Ticket | Blocked by |
+| --- | --- |
+| [01 — Connect an account and list folders](issues/01-connect-an-account-and-list-folders.md) | None — can start immediately |
+| [02 — Find and inspect messages](issues/02-find-and-inspect-messages.md) | 01 — Connect an account and list folders |
+| [03 — Read a selected message](issues/03-read-a-selected-message.md) | 02 — Find and inspect messages |
+| [04 — Create and revise drafts](issues/04-create-and-revise-drafts.md) | 01 — Connect an account and list folders |
+| [05 — Prepare a threaded reply](issues/05-prepare-a-threaded-reply.md) | 03 — Read a selected message; 04 — Create and revise drafts |
+| [06 — Approve and send an exact draft](issues/06-approve-and-send-an-exact-draft.md) | 04 — Create and revise drafts |
+| [07 — Inspect a bounded conversation](issues/07-inspect-a-bounded-conversation.md) | 03 — Read a selected message |
+| [08 — Retrieve a selected attachment](issues/08-retrieve-a-selected-attachment.md) | 03 — Read a selected message |
+| [09 — Install and validate supported clients](issues/09-install-and-validate-supported-clients.md) | 01 — Connect an account and list folders; 06 — Approve and send an exact draft; 13 — Restore IMAP certificate trust |
+| [10 — Validate provider behavior and prepare a release](issues/10-validate-provider-behavior-and-prepare-a-release.md) | 05 — Prepare a threaded reply; 06 — Approve and send an exact draft; 07 — Inspect a bounded conversation; 08 — Retrieve a selected attachment; 09 — Install and validate supported clients; 11 — Bound resource use and validate performance |
+| [11 — Bound resource use and validate performance](issues/11-bound-resource-use-and-validate-performance.md) | 02 — Find and inspect messages; 03 — Read a selected message; 07 — Inspect a bounded conversation; 08 — Retrieve a selected attachment |
+| [12 — Publish to plugin marketplaces](issues/12-publish-to-plugin-marketplaces.md) | 09 — Install and validate supported clients; 10 — Validate provider behavior and prepare a release |
+| [13 — Restore IMAP certificate trust](issues/13-restore-imap-certificate-trust.md) | None — can start immediately |
+| [14 — Check recent mail efficiently](issues/14-check-recent-mail-efficiently.md) | 02 — Find and inspect messages; 11 — Bound resource use and validate performance |
+| [15 — Support Keychain and MCP configuration credentials](issues/15-support-configured-credentials.md) | 01 — Connect an account and list folders |
+| [16 — Automate GitHub CI and releases](issues/16-automate-github-ci-and-releases.md) | None — can start immediately; publishing remains subject to ticket 10 and RELEASE.md |

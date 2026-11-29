@@ -2,10 +2,30 @@ import os
 import unittest
 from unittest.mock import patch
 
-from ukrnet_mail.server import server
+from ukrnet_mail.server import main, server
 
 
 class ConfiguredCredentialTests(unittest.IsolatedAsyncioTestCase):
+    async def test_environment_account_is_the_default_for_folder_listing(self):
+        class Mailbox:
+            def login(self, account, password):
+                self.credentials = (account, password)
+            def list(self):
+                return 'OK', [b'INBOX']
+            def logout(self):
+                pass
+        mailbox = Mailbox()
+        env = {'UKRNET_CREDENTIAL_SOURCE': 'environment', 'UKRNET_ACCOUNT': 'person@ukr.net', 'UKRNET_APP_PASSWORD': 'secret'}
+        with patch.dict(os.environ, env, clear=True), patch.object(server, 'run'), patch('ukrnet_mail.server.connect_imap', return_value=mailbox):
+            try:
+                main([])
+                result = await server.call_tool('list_folders', {})
+                self.assertIn('INBOX', str(result))
+                self.assertEqual(mailbox.credentials, ('person@ukr.net', 'secret'))
+            finally:
+                with patch.dict(os.environ, {}, clear=True):
+                    main([])
+
     async def test_environment_credentials_are_used_only_for_the_configured_account(self):
         class Mailbox:
             def login(self, account, password):

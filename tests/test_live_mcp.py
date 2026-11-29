@@ -76,7 +76,7 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
                         'retrieve_attachment', 'prepare_reply', 'inspect_conversation', 'create_draft',
                         'list_drafts', 'inspect_draft', 'update_draft', 'delete_draft'}
             self.assertTrue(expected <= names, 'Expected MCP tools are missing')
-            self.assertFalse(any('send' in name for name in names), 'Sending must remain disabled in MCP')
+            self.assertNotIn('send_draft', names, 'Default MCP launch must keep sending disabled')
 
             async def call(name, arguments):
                 result = await session.call_tool(name, arguments)

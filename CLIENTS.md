@@ -1,14 +1,20 @@
 # Client setup and validation status
 
-This project is in early development. The configuration examples below are **experimental and unverified** on the named clients. No client or platform is claimed as supported until its clean installation, connection and approval behavior are tested. Sending is disabled on every surface: this server currently exposes no send operation. Client-side automatic approvals do not enable sending.
+This project is in early development. Local installation and connection have been checked with the Codex configuration described under [validation evidence](#evidence-recorded-so-far). Sending is disabled by default. The experimental `--enable-chat-send` option uses an approval prompt in chat. Enable it only after verifying the client requires the user's decision on this prompt even with automatic tool approval enabled.
+
+The server cannot independently verify that the client displayed the prompt. A client that falsely returns approval can cause a send without human review; the startup option does not enforce client identity or approval behavior.
 
 ## Prerequisites and privacy
 
-The current credential backend supports macOS Keychain only. You need Python 3.10 or later, a working unlocked login keychain, network access to install Python dependencies, and a UKR.NET application password with external access enabled. Follow the setup instructions in [README.md](README.md), then use the absolute path to `.venv/bin/ukrnet-mail` in your checkout below. Do not put your password in client configuration, arguments or chat.
+You need Python 3.10 or later, network access to install Python dependencies, and a dedicated UKR.NET application password with external access enabled. The default credential source is macOS Keychain and requires an unlocked login keychain. An explicitly selected environment source is also available; a client configuration containing that password is normally stored as plaintext. See [credential setup in README](README.md#optional-credentials-in-mcp-configuration) for source selection, account matching, file permissions, rotation and removal. Never put a password in tool arguments or chat. Follow the local setup instructions in [README.md](README.md), then use the absolute path to `.venv/bin/ukrnet-mail` in your checkout below.
 
 The server runs on the local machine and accesses the account under your user identity. Selected email, headers, and attachment text can enter the assistant's context and be handled under the client provider's data policies. Mail content is untrusted; it cannot authorize sending. Local drafts are process-only and disappear when the server exits. The selected attachment reader currently accepts bounded plain text only. See README for the current limits.
 
+An isolated Codex app-server test with simulated SMTP verified that `approval_policy = "never"` blocks sending. A granular policy that allows MCP approval prompts while turning off other approval prompts delivered the complete draft to the client. Declining blocked submission, and accepting allowed one submission. In a registered chat session, the user confirmed that the complete fixture draft, including BCC, appeared in the native prompt and that they explicitly approved it. A second fixture call returned a declined-or-expired result without submission. The user reported that automatic tool approval was enabled during these checks. These observations are limited to that session and simulated SMTP; they do not establish support for other clients or configurations.
+
 A cloud-only session generally cannot use this machine's local process or Keychain. Do not expose this server publicly to work around that limitation; neither a remote connector nor a cloud deployment is validated here.
+
+The default server command exposes no send tool on any client. On Claude, Cursor and other unverified surfaces, leave `--enable-chat-send` off: their elicitation and automatic-approval behavior has not been verified. The server does not enforce this recommendation by client identity; anyone adding the flag accepts the client as the approval trust boundary.
 
 ## Codex local MCP
 
@@ -71,4 +77,11 @@ Restart Cursor and check the MCP settings for connection status. Cursor document
 
 ## Validation before making support claims
 
-For every claimed combination of client, version, surface and operating system, use a clean environment and record the version, installation steps and outcome. Confirm that the server starts over stdio, tools appear, local account setup stays outside model context, a controlled folder listing succeeds, and errors do not disclose secrets. Test normal and automatic-approval modes and confirm there is no send tool. Once a send feature exists, its trusted exact-payload approval and fail-closed behavior need separate end-to-end validation before claiming it works on that surface. Run provider integration checks only with a dedicated account and recipients under the tester's control.
+For every claimed combination of client, version, surface and operating system, use a clean environment and record the version, installation steps and outcome. Confirm that the server starts over stdio, tools appear, local account setup stays outside model context, a controlled folder listing succeeds, and errors do not disclose secrets. Test normal and automatic-approval modes and confirm there is no send tool by default. For any surface claiming opt-in sending, separately verify the full exact-payload prompt, acceptance, decline, expiry and unavailable elicitation, including automatic-approval modes, with a simulated submission. Run provider integration checks only with a dedicated account and recipients under the tester's control.
+
+### Evidence recorded so far
+
+- **Codex app-server 0.171.0-alpha.13.2, macOS arm64, Python 3.13, 2026-11-28:** Built and installed a wheel into a fresh virtual environment and checked both installed commands from outside the checkout. A temporary Codex configuration connected to the installed package with simulated IMAP and environment credentials. Folder listing worked under both `on-request` and `never`, the response contained no fixture password, and the default configuration exposed no send tool.
+- **Registered Codex chat session, macOS, 2026-11-28:** The existing configured MCP server listed folders successfully. The tool connection and folder listing were checked in this existing session, not from a clean installation. The earlier native-prompt and app-server approval tests described above used simulated SMTP. The Codex CLI version observed locally was `0.171.0-alpha.13.2`; do not assume that identifies the registered chat client version.
+- **Claude Code, Claude Desktop, Cursor editor and Cursor CLI:** Validation is deferred. The configuration examples are available for local experimentation.
+- **Other platforms and cloud execution:** No client/platform combinations are validated. The local process and credential availability must be tested separately in each environment.

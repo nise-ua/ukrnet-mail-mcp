@@ -1,6 +1,6 @@
 # Provider validation and release preparation
 
-**Status: no release is ready.** No real UKR.NET provider test, clean client matrix, supported marketplace distribution, dependency lock with hashes, or release build has been verified. Do not advertise the package as released, claim a supported client or publish a marketplace entry until these checks pass. Sending through the MCP server is currently disabled on all surfaces.
+**Status: no release is ready.** No real UKR.NET provider test, clean client matrix, supported marketplace distribution, dependency lock with hashes, or release build has been verified. Do not advertise the package as released, claim a supported client or publish a marketplace entry until these checks pass. Sending through the MCP server is off by default and available as a development opt-in for clients that collect approval in chat.
 
 ## Optional provider checks
 
@@ -32,7 +32,7 @@ These manual checks are still required and are not automated by the checker:
 
 - **Sender restrictions:** consult current provider guidance and, only using the dedicated account and a self-addressed test message, conduct a separately confirmed controlled test of an alternate From/envelope sender. Record whether a rejection occurs and at which protocol step; successful MAIL FROM alone does not establish final acceptance. Never target an unrelated recipient.
 - **Revocation:** revoke the dedicated app password in UKR.NET, then repeat the default authentication check and verify that it fails. Create a new dedicated password for any subsequent testing and replace the Keychain entry. A failed test can have other causes, so corroborate that the provider revoked the credential.
-- **Sending and client approvals:** the self-send script does not exercise the MCP server's approval flow. Before any send tool is enabled, test exact-payload approval, expiry, replay, changes, automatic-approval modes and uncertain SMTP outcomes on each claimed client surface.
+- **Sending and client approvals:** the self-send script does not exercise the MCP server's approval flow. Use the experimental chat approval opt-in to test exact-payload approval, expiry, replay, changes, automatic-approval modes and uncertain SMTP outcomes on each client surface before claiming sending support.
 - **Client and platform compatibility:** follow the per-surface checklist in [CLIENTS.md](CLIENTS.md). Record versions and evidence; no client is currently verified.
 
 Record the test date, OS, Python and client versions, configuration, results, and any provider behavior without recording passwords, mailbox content, message IDs, or other personal data. Never add provider credentials or raw messages to the repository.
@@ -57,3 +57,11 @@ Pull requests and pushes run the offline unittest suite on Linux, macOS and Wind
 To run the checks locally, install the project into a virtual environment and run `python -m unittest discover -s tests`. To exercise packaging, install `build` and `twine` into a separate build environment, run `python -m build` and `python -m twine check dist/*`, then install the wheel into a fresh environment and run both entry points with `--help` from outside the checkout. The CI packaging check is a smoke test, not evidence of a reproducible release or completion of the manual release gates above.
 
 The authoritative package version is `project.version` in `pyproject.toml`. Choose a new version using semantic versioning and review it with the release notes. See [CI and release automation](RELEASE-AUTOMATION.md) for the controlled workflow, required repository settings, approval and recovery. Retain the manual gates above; automation does not establish release readiness.
+
+After building both distributions in a clean directory, validate the stable version, tag, release notes heading and embedded package metadata with Python 3.11 or newer:
+
+```sh
+python scripts/check_release.py --tag v0.1.0 --notes release-notes.md > SHA256SUMS
+```
+
+Replace the example tag with the proposed version. The notes must include a line such as `# v0.1.0`. The command requires exactly the matching wheel and source archive in `dist/` and emits their SHA-256 checksums. A passing check does not verify the git tag, release uniqueness, artifact reproducibility or the manual readiness gates, and it does not publish anything. Verify those separately before any release.

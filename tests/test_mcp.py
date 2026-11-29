@@ -1,10 +1,44 @@
+import os
+import ssl
 import unittest
 from unittest.mock import patch
 
-from ukrnet_mail.server import server
+from ukrnet_mail.server import connect_imap, main, server
+
+
+class ImapTlsTests(unittest.TestCase):
+    def test_connect_loads_trusted_roots_when_python_has_no_ca_paths(self):
+        paths = ssl.get_default_verify_paths()._replace(cafile=None, capath=None)
+        empty_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with (
+            patch.dict(os.environ, clear=True),
+            patch('ssl.get_default_verify_paths', return_value=paths),
+            patch('ssl.create_default_context', return_value=empty_context),
+            patch('ukrnet_mail.server.BoundedIMAP4SSL') as imap,
+        ):
+            connect_imap()
+
+        context = imap.call_args.kwargs['ssl_context']
+        self.assertGreater(context.cert_store_stats()['x509_ca'], 0)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
 
 
 class FolderToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_launch_account_is_used_when_tool_omits_account(self):
+        with (
+            patch.object(server, 'run') as run,
+            patch('ukrnet_mail.server.get_password', return_value=None) as password,
+        ):
+            main(['--account', 'person@ukr.net'])
+            try:
+                result = await server.call_tool('list_folders', {})
+                self.assertIn('local setup', str(result))
+                password.assert_called_once_with('person@ukr.net')
+                run.assert_called_once_with(transport='stdio')
+            finally:
+                main([])
+
     async def test_lists_folders_using_saved_credentials(self):
         class Mailbox:
             def login(self, account, password):
