@@ -21,6 +21,20 @@ class FakeIMAP:
     def logout(self): pass
 
 
+class VerifyingIMAP(FakeIMAP):
+    mailboxes = {
+        'INBOX': [b'41'],
+        'Sent': [b'52'],
+    }
+    def select(self, mailbox, readonly=False):
+        self.selected = mailbox
+        self.readonly = readonly
+        return 'OK', [b'1']
+    def uid(self, command, *args):
+        self.last_uid_call = (command, args)
+        return 'OK', [b' '.join(self.mailboxes.get(self.selected, []))]
+
+
 class FakeSMTP:
     instances = []
     def __init__(self, *args, **kwargs):
@@ -75,6 +89,39 @@ class ProviderCheckTests(unittest.TestCase):
         self.assertIn('Привіт', message.get_content())
 
     @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
+    @patch.object(provider.imaplib, 'IMAP4_SSL', VerifyingIMAP)
+    def test_explicit_verification_counts_inbox_and_sent_without_appending(self):
+        result = provider.run(
+            'person@ukr.net', 'secret', True, 'person@ukr.net',
+            verify_sent=True, sent_mailbox='Sent',
+        )
+        self.assertEqual(result['inbox_matches'], 1)
+        self.assertEqual(result['sent_matches'], 1)
+        verifier = VerifyingIMAP.instances[-1]
+        self.assertTrue(verifier.readonly)
+        self.assertEqual(verifier.last_uid_call[0], 'SEARCH')
+        self.assertRegex(verifier.last_uid_call[1][-1], r'^"<[^"\\]+>"$')
+
+    @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
+    @patch.object(provider.imaplib, 'IMAP4_SSL', VerifyingIMAP)
+    def test_verification_accepts_no_automatic_sent_copy(self):
+        VerifyingIMAP.mailboxes = {'INBOX': [b'41'], 'Sent': []}
+        self.addCleanup(setattr, VerifyingIMAP, 'mailboxes', {'INBOX': [b'41'], 'Sent': [b'52']})
+        result = provider.run(
+            'person@ukr.net', 'secret', True, 'person@ukr.net',
+            verify_sent=True, sent_mailbox='Sent',
+        )
+        self.assertEqual(result['sent_matches'], 0)
+
+    @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
+    @patch.object(provider.imaplib, 'IMAP4_SSL', VerifyingIMAP)
+    def test_verification_rejects_duplicate_provider_copies(self):
+        VerifyingIMAP.mailboxes = {'INBOX': [b'41'], 'Sent': [b'52', b'53']}
+        self.addCleanup(setattr, VerifyingIMAP, 'mailboxes', {'INBOX': [b'41'], 'Sent': [b'52']})
+        with self.assertRaisesRegex(RuntimeError, 'Sent mailbox contains 2'):
+            provider.run('person@ukr.net', 'secret', True, 'person@ukr.net', verify_sent=True, sent_mailbox='Sent')
+
+    @patch.object(provider.smtplib, 'SMTP_SSL', FakeSMTP)
     @patch.object(provider.imaplib, 'IMAP4_SSL', FakeIMAP)
     def test_rejects_injection_before_network(self):
         with self.assertRaises(ValueError): provider.run('person@ukr.net\r\nCc:evil@example.com', 'secret', True, 'person@ukr.net')
@@ -92,4 +139,4 @@ class ProviderCheckTests(unittest.TestCase):
             self.assertEqual(provider.main(), 0)
         prompt.assert_not_called()
         password.assert_called_once_with('person@ukr.net')
-        run.assert_called_once_with('person@ukr.net', 'secret', False, None)
+        run.assert_called_once_with('person@ukr.net', 'secret', False, None, verify_sent=False, sent_mailbox=None)

@@ -18,6 +18,12 @@ The default check verifies TLS certificate and hostname checks and authenticates
 .venv/bin/python scripts/provider_check.py --send-self
 ```
 
+To make the post-send check reproducible, pass the exact sent-mailbox name shown by folder listing:
+
+```bash
+.venv/bin/python scripts/provider_check.py --send-self --verify-sent --sent-mailbox 'Sent'
+```
+
 For the opt-in end-to-end MCP suite, load the test account with `source .env` and run:
 
 ```sh
@@ -26,7 +32,7 @@ UKRNET_LIVE_TEST=1 .venv/bin/python -m unittest discover -s tests -p 'test_live_
 
 The first run submits one fixture with a text attachment to the same test account, using the Keychain application password. It stores a fixture identifier in the ignored, owner-only `.env.live-fixture` file and reuses that message on later runs. It never deletes mailbox messages. If the fixture is missing or a send outcome is ambiguous, inspect the mailbox before removing that file to create a new fixture. Normal test discovery skips the live suite unless explicitly enabled.
 
-The script asks you to type the dedicated address again before connecting. It sends only to that address, uses Unicode in subject and body, does not append to Sent, and never retries. SMTP acceptance is not delivery. If the outcome is ambiguous, inspect the account before deciding whether to send again. Manually check the Inbox and Sent folder for the test message, Unicode rendering, and the number of copies. Record whether the provider automatically creates a Sent copy; **never enable an IMAP Sent append until this behavior has been verified and duplicate prevention designed and tested**. This check does not delete test messages.
+The script asks you to type the dedicated address again before connecting. It sends only to that address, uses Unicode in subject and body, does not append to Sent, and never retries. SMTP acceptance is not delivery. If the outcome is ambiguous, inspect the account before deciding whether to send again. With `--verify-sent`, it performs read-only Message-ID searches, requires exactly one Inbox copy, reports whether UKR.NET created a Sent copy, and rejects duplicate Sent copies. Manually inspect Unicode rendering. **Never enable an IMAP Sent append until provider behavior has been verified and duplicate prevention designed and tested.** This check does not delete test messages.
 
 These manual checks are still required and are not automated by the checker:
 
