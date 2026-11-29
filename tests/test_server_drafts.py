@@ -12,7 +12,7 @@ class DraftMailbox:
     def uid(self, command, *args):
         self.calls.append((command, *args))
         if command == 'SEARCH': return 'OK', [b'3 9']
-        if command == 'FETCH': return 'OK', [(b'1 (UID 3 BODY[]<0> {42}', b'To: old@example.com\r\nSubject: old\r\n\r\nbody'), b')']
+        if command == 'FETCH': return 'OK', [(b'1 (UID 3 FLAGS (\\Draft) BODY[]<0> {42}', b'To: old@example.com\r\nSubject: old\r\n\r\nbody'), b')']
         if command in ('STORE', 'EXPUNGE'): return 'OK', [b'']
         return 'NO', []
     def logout(self): pass
@@ -50,3 +50,16 @@ class ServerDraftTests(unittest.IsolatedAsyncioTestCase):
         result = json.loads((await server.call_tool('delete_server_draft', {'account': 'me@ukr.net',
             'mailbox': 'Drafts', 'uid': 3, 'uidvalidity': 42}))[0].text)
         self.assertIn('Stale', result['error'])
+
+    async def test_delete_refuses_uid_without_draft_flag(self):
+        class NonDraft(DraftMailbox):
+            def uid(self, command, *args):
+                if command == 'FETCH': return 'OK', [(b'1 (UID 3 FLAGS (\\Seen))', b'')]
+                return super().uid(command, *args)
+        box = NonDraft(); server = FastMCP('non-draft')
+        register_server_draft_tools(server, lambda a, m, readonly=True: (box, 42),
+                                    lambda exc: {'error': 'redacted'}, lambda a, role: 'Drafts')
+        result = json.loads((await server.call_tool('delete_server_draft', {'account': 'me@ukr.net',
+            'mailbox': 'Drafts', 'uid': 3, 'uidvalidity': 42}))[0].text)
+        self.assertIn('not an existing draft', result['error'])
+        self.assertFalse(any(call[0] == 'STORE' for call in box.calls))

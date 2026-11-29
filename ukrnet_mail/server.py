@@ -123,6 +123,7 @@ def list_folders(account: str = '') -> dict:
                     'role': role, 'total': total, 'unread': unread}
             structured.append(item)
             if role: roles[role] = encoded
+        roles['identifiers'] = {item['identifier'] for item in structured}
         _folder_roles[account] = roles
         return {'folders': structured,
                 'format': 'Structured IMAP folders; identifiers remain modified UTF-7 when applicable and unavailable counts are null.',

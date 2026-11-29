@@ -18,6 +18,7 @@ class Mailbox:
         if command == 'FETCH': return 'OK', [(f'1 (UID {args[0]} FLAGS (\\Seen \\Flagged))'.encode(), b'')]
         if command == 'MOVE': return 'OK', [b'42 7 99']
         raise AssertionError(command)
+    def response(self, name): return ('COPYUID', [b'42 7 99']) if name == 'COPYUID' else (None, None)
     def logout(self): pass
 
 
@@ -25,7 +26,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.server = FastMCP('workflow tests'); self.mailbox = Mailbox()
         register_workflow_tools(self.server, lambda a, m, readonly=True: (self.mailbox, 42),
-                                lambda exc: {'error': 'redacted'}, lambda a, role: 'Trash' if role == 'trash' else None)
+                                lambda exc: {'error': 'redacted'},
+                                lambda a, role: 'Trash' if role == 'trash' else {'Inbox', 'Trash'} if role == 'identifiers' else None)
 
     async def call(self, name, **args):
         return json.loads((await self.server.call_tool(name, args))[0].text)
@@ -37,16 +39,21 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError): build_search({'raw': 'OR ALL'})
         with self.assertRaises(ValueError): build_search({'subject': 'x\rALL'})
 
+    async def test_quotes_and_backslashes_are_encoded_as_one_search_value(self):
+        await self.call('search_mail', account='me@ukr.net', mailbox='Inbox', criteria={'subject': '"x" \\ ALL'})
+        call = self.mailbox.calls[-1]
+        self.assertEqual(call[-1], b'"\\"x\\" \\\\ ALL"')
+
     async def test_search_returns_exact_bounded_references(self):
         result = await self.call('search_mail', account='me@ukr.net', mailbox='Inbox',
                                  criteria={'subject': 'Привіт', 'seen': False}, limit=2)
         self.assertEqual([x['uid'] for x in result['messages']], [2, 7])
         self.assertTrue(result['incomplete']); self.assertEqual(result['resume_from_uid'], 8)
-        self.assertIn(('SEARCH', 'CHARSET', 'UTF-8', 'UID', '1:*', 'SUBJECT', 'Привіт', 'UNSEEN'), self.mailbox.calls)
+        self.assertIn(('SEARCH', 'CHARSET', 'UTF-8', 'UID', '1:*', 'SUBJECT', '"Привіт"'.encode(), 'UNSEEN'), self.mailbox.calls)
 
     async def test_state_and_move_require_fresh_exact_references(self):
         state = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
-                                uids=[7], read=True, starred=False)
+                                uids=[7], read=True, starred=True)
         self.assertTrue(state['outcomes'][0]['ok'])
         moved = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
                                 uids=[7], trash=True)
@@ -54,6 +61,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         duplicate = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
                                     uids=[7, 7], read=True)
         self.assertIn('error', duplicate)
+        unknown = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                  uids=[7], destination='GuessedArchive')
+        self.assertIn('error', unknown)
 
 
 class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
@@ -70,12 +80,16 @@ class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(list(message.iter_attachments())), 1)
             path.write_text('changed')
             with self.assertRaises(ValueError): prepare_message(snapshot)
+            symlink = Path(directory) / 'link.txt'; symlink.symlink_to(path)
+            rejected = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net',
+                'fields': {'attachment_refs': [str(symlink)]}}))[0].text)
+            self.assertIn('error', rejected)
 
     async def test_forward_never_returns_original_bytes(self):
         server = FastMCP('forward'); store = register_draft_tools(server)
         raw = b'Subject: Private\r\nMessage-ID: <x@example.org>\r\n\r\nsecret body'
         class ForwardBox:
-            def uid(self, *args): return 'OK', [(b'1 (UID 5 RFC822.SIZE 66)', raw), b')']
+            def uid(self, *args): return 'OK', [(f'1 (UID 5 RFC822.SIZE {len(raw)})'.encode(), raw), b')']
             def logout(self): pass
         register_forward_tool(server, store, lambda a, m: (ForwardBox(), 9), lambda exc: {'error': 'redacted'})
         result = json.loads((await server.call_tool('prepare_forward', {'account': 'me@ukr.net',
@@ -83,3 +97,14 @@ class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
             'to': ['a@example.com'], 'body': 'FYI'}))[0].text)
         self.assertEqual(result['attachments'][0]['media_type'], 'message/rfc822')
         self.assertNotIn('secret body', json.dumps(result))
+
+    async def test_forward_rejects_declared_oversize_before_accepting_payload(self):
+        server = FastMCP('oversize forward'); store = register_draft_tools(server)
+        class Box:
+            def uid(self, *args): return 'OK', [(b'1 (UID 5 RFC822.SIZE 10485761)', b'small')]
+            def logout(self): pass
+        register_forward_tool(server, store, lambda a, m: (Box(), 9), lambda exc: {'error': 'redacted'})
+        result = json.loads((await server.call_tool('prepare_forward', {'account': 'me@ukr.net',
+            'reference_account': 'me@ukr.net', 'mailbox': 'Inbox', 'uid': 5, 'uidvalidity': 9,
+            'to': ['a@example.com']}))[0].text)
+        self.assertIn('10 MiB', result['error'])

@@ -44,9 +44,12 @@ def _append_ref(client, account, mailbox, message):
 
 
 def _existing_fields(client, uid):
-    status, rows = client.uid('FETCH', str(uid), '(UID BODY.PEEK[]<0.131072>)')
+    status, rows = client.uid('FETCH', str(uid), '(UID FLAGS BODY.PEEK[]<0.131072>)')
     parts = [x for x in (rows or []) if isinstance(x, tuple) and len(x) == 2]
-    if status != 'OK' or len(parts) != 1 or len(parts[0][1]) >= 131072:
+    metadata = parts[0][0] if parts else b''
+    if (status != 'OK' or len(parts) != 1 or len(parts[0][1]) >= 131072
+            or not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', metadata)
+            or b'\\DRAFT' not in metadata.upper()):
         raise ValueError('Existing draft is unavailable or too large to replace.')
     msg = BytesParser(policy=policy.default).parsebytes(parts[0][1])
     body = msg.get_body(preferencelist=('plain',))
@@ -54,6 +57,12 @@ def _existing_fields(client, uid):
             'bcc': [str(x) for x in msg.get_all('Bcc', [])], 'subject': str(msg.get('Subject', '')),
             'body': body.get_content() if body else '', 'in_reply_to': str(msg.get('In-Reply-To', '')),
             'references': str(msg.get('References', ''))}
+
+
+def _is_exact_draft(client, uid):
+    status, rows = client.uid('FETCH', str(uid), '(UID FLAGS)')
+    raw = b' '.join(x[0] if isinstance(x, tuple) else x for x in (rows or []) if isinstance(x, (bytes, tuple)))
+    return status == 'OK' and bool(re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', raw)) and b'\\DRAFT' in raw.upper()
 
 
 def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
@@ -102,13 +111,18 @@ def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
     @bounded_mail_operation
     def inspect_server_draft(account: str, mailbox: str, uid: int, uidvalidity: int) -> dict:
         """Inspect one exact server-backed draft, bounded to 128 KiB."""
+        if mailbox != drafts_folder(account): return {'error': 'Reference is not in the advertised Drafts folder.'}
         client = None
         try:
             client, current = open_mailbox(account, mailbox)
             if current != uidvalidity: return {'error': 'Stale draft reference.'}
             status, rows = client.uid('FETCH', str(uid), '(UID FLAGS BODY.PEEK[]<0.131072>)')
             parts = [x for x in (rows or []) if isinstance(x, tuple) and len(x) == 2]
-            if status != 'OK' or len(parts) != 1 or len(parts[0][1]) >= 131072: return {'error': 'Draft unavailable or too large.'}
+            metadata = parts[0][0] if parts else b''
+            if (status != 'OK' or len(parts) != 1 or len(parts[0][1]) >= 131072
+                    or not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', metadata)
+                    or b'\\DRAFT' not in metadata.upper()):
+                return {'error': 'Draft unavailable or too large.'}
             msg = BytesParser(policy=policy.default).parsebytes(parts[0][1])
             body = msg.get_body(preferencelist=('plain',)); text = body.get_content() if body else ''
             return {'storage': 'server-backed', 'reference': {'reference_account': account, 'mailbox': mailbox,
@@ -156,6 +170,7 @@ def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
         try:
             client, current = open_mailbox(account, mailbox, readonly=False)
             if current != uidvalidity: return {'error': 'Stale draft reference.'}
+            if not _is_exact_draft(client, uid): return {'error': 'Exact reference is not an existing draft; nothing was deleted.'}
             status, _ = client.uid('STORE', str(uid), '+FLAGS.SILENT', '(\\Deleted)')
             expunge, _ = client.uid('EXPUNGE', str(uid)) if status == 'OK' else ('NO', None)
             return {'deleted': status == 'OK' and expunge == 'OK', 'uid': uid,

@@ -39,6 +39,12 @@ def _quote(value):
     return value
 
 
+def _imap_string(value):
+    """A UTF-8 quoted IMAP string passed as bytes so imaplib never ASCII-encodes it."""
+    raw = _quote(value).encode('utf-8').replace(b'\\', b'\\\\').replace(b'"', b'\\"')
+    return b'"' + raw + b'"'
+
+
 def build_search(criteria):
     """Return imaplib arguments for a typed AND search; raw query syntax is impossible."""
     if not isinstance(criteria, dict) or not criteria or set(criteria) - {
@@ -86,7 +92,9 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
         client = None
         try:
             client, validity = open_mailbox(account, mailbox)
-            status, data = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{start_uid}:*', *search)
+            wire = [_imap_string(value) if index and search[index - 1] in ('FROM', 'TO', 'SUBJECT', 'BODY') else value
+                    for index, value in enumerate(search)]
+            status, data = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{start_uid}:*', *wire)
             if status != 'OK' or not data or not isinstance(data[0], bytes):
                 return {'error': 'Mailbox search failed.'}
             values = data[0].split()
@@ -143,7 +151,12 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
                     if status != 'OK': failures.append(flag)
                 status, rows = client.uid('FETCH', str(uid), '(UID FLAGS)')
                 raw = b' '.join(x[0] if isinstance(x, tuple) else x for x in (rows or []) if isinstance(x, (bytes, tuple)))
-                if status != 'OK' or not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', raw): failures.append('verification')
+                if status != 'OK' or not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', raw):
+                    failures.append('verification')
+                else:
+                    upper = raw.upper()
+                    for desired, flag in ((read, b'\\SEEN'), (starred, b'\\FLAGGED')):
+                        if desired is not None and ((flag in upper) is not desired): failures.append(flag.decode())
                 outcomes.append({'uid': uid, 'ok': not failures, 'flags': raw.decode('ascii', 'replace') if not failures else None,
                                  'failure': ', '.join(failures) if failures else None})
             return {'outcomes': outcomes, 'mutation': 'final read/star state applied to explicitly selected messages'}
@@ -160,9 +173,11 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
         """Move 1–20 exact references. Trash uses only the server-advertised Trash role."""
         try: _validate_refs(account, mailbox, uidvalidity, uids)
         except ValueError as exc: return {'error': str(exc)}
+        discovered = folder_resolver(account, 'identifiers') or set()
         if trash:
             destination = folder_resolver(account, 'trash') or ''
-        if not destination or len(destination) > 512 or any(ord(c) < 32 for c in destination):
+        if (not destination or destination not in discovered or len(destination) > 512
+                or any(ord(c) < 32 for c in destination)):
             return {'error': 'Select a discovered destination folder; no Trash role was advertised.'}
         client = None
         try:
@@ -171,9 +186,11 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
             outcomes = []
             for uid in uids:
                 status, response = client.uid('MOVE', str(uid), destination)
+                code, mapping_values = client.response('COPYUID') if status == 'OK' else (None, None)
+                mapping = b' '.join(mapping_values or []).decode('ascii', 'replace') if code else None
                 outcomes.append({'uid': uid, 'ok': status == 'OK', 'destination': destination,
-                                 'mapping': ' '.join(x.decode('ascii', 'replace') for x in (response or []) if isinstance(x, bytes)) or None,
-                                 'destination_uncertain': status == 'OK' and not response})
+                                 'mapping': mapping,
+                                 'destination_uncertain': status == 'OK' and mapping is None})
             return {'outcomes': outcomes, 'mutation': f'move explicitly selected messages to {destination}',
                     'notice': 'Successful MOVE removes the source message; destination visibility may be delayed.'}
         except Exception as exc: return error(exc)
@@ -193,11 +210,11 @@ def attachment_metadata(paths):
         path = Path(opaque)
         if path.is_symlink() or not path.is_file():
             raise ValueError('Attachments must be existing regular files, not symlinks.')
-        stat = path.stat(); total += stat.st_size
-        if total > MAX_ATTACHMENT_BYTES: raise ValueError('Aggregate attachment size exceeds 20 MiB.')
+        stat, data = _bounded_file(path, MAX_ATTACHMENT_BYTES - total)
+        total += len(data)
         name = path.name
         if not name or any(ord(c) < 32 for c in name): raise ValueError('Attachment filename is unsafe.')
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = hashlib.sha256(data).hexdigest()
         result.append({'local_ref': str(path.resolve()), 'name': name,
                        'media_type': mimetypes.guess_type(name)[0] or 'application/octet-stream',
                        'size': stat.st_size, 'sha256': digest, 'mtime_ns': stat.st_mtime_ns})
@@ -214,10 +231,30 @@ def read_attachment(meta):
         return data
     path = Path(meta['local_ref'])
     if path.is_symlink() or not path.is_file(): raise ValueError('Approved attachment is missing or changed.')
-    stat = path.stat(); data = path.read_bytes()
+    stat, data = _bounded_file(path, meta['size'])
     if stat.st_size != meta['size'] or stat.st_mtime_ns != meta['mtime_ns'] or hashlib.sha256(data).hexdigest() != meta['sha256']:
         raise ValueError('Approved attachment is missing or changed.')
     return data
+
+
+def _bounded_file(path, remaining):
+    if remaining < 0: raise ValueError('Aggregate attachment size exceeds 20 MiB.')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError('Attachments must be existing regular files, not symlinks.') from exc
+    try:
+        stat = os.fstat(descriptor)
+        if not __import__('stat').S_ISREG(stat.st_mode) or stat.st_size > remaining:
+            raise ValueError('Aggregate attachment size exceeds 20 MiB.')
+        with os.fdopen(descriptor, 'rb', closefd=False) as source:
+            data = source.read(remaining + 1)
+        if len(data) > remaining or len(data) != stat.st_size:
+            raise ValueError('Aggregate attachment size exceeds 20 MiB.')
+        return stat, data
+    finally:
+        os.close(descriptor)
 
 
 def register_forward_tool(server, store, open_mailbox, error):
@@ -232,9 +269,11 @@ def register_forward_tool(server, store, open_mailbox, error):
         try:
             client, current = open_mailbox(account, mailbox)
             if current != uidvalidity: return {'error': 'Stale message reference: UIDVALIDITY changed.'}
-            status, rows = client.uid('FETCH', str(uid), '(UID RFC822.SIZE BODY.PEEK[])')
+            status, rows = client.uid('FETCH', str(uid), '(UID RFC822.SIZE BODY.PEEK[]<0.10485761>)')
             parts = [x for x in (rows or []) if isinstance(x, tuple) and len(x) == 2 and isinstance(x[1], bytes)]
-            if status != 'OK' or len(parts) != 1 or len(parts[0][1]) > 10 * 1024 * 1024:
+            size_match = re.search(rb'\bRFC822\.SIZE\s+(\d+)\b', parts[0][0]) if parts else None
+            if (status != 'OK' or len(parts) != 1 or not size_match
+                    or int(size_match.group(1)) > 10 * 1024 * 1024 or len(parts[0][1]) > 10 * 1024 * 1024):
                 return {'error': 'Original message is unavailable or exceeds the 10 MiB forward limit.'}
             raw = parts[0][1]
             if not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', parts[0][0], re.I):
