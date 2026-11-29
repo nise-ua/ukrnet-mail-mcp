@@ -5,7 +5,7 @@ import re
 from email import policy
 from email.parser import BytesHeaderParser
 
-from .credentials import get_password
+from .credentials import CredentialConfigurationError, get_password
 from .bounded_imap import BoundedIMAP4SSL
 from .limits import bounded_mail_operation, acquire_search_session
 from .fetch_validation import header_section_matches
@@ -35,6 +35,8 @@ def list_folders(account: str) -> dict:
         return {'error': 'Provide your full lowercase @ukr.net account address.'}
     try:
         password = get_password(account)
+    except CredentialConfigurationError as exc:
+        return {'error': str(exc)}
     except Exception:
         return {'error': 'Credential store unavailable. Unlock the system keychain and retry local setup.'}
     if not password:
@@ -73,6 +75,8 @@ def _open_mailbox(account, mailbox):
         raise MailboxInputError('Provide an ASCII IMAP mailbox name, using modified UTF-7 where required.')
     try:
         password = get_password(account)
+    except CredentialConfigurationError as exc:
+        raise MailboxInputError(str(exc)) from None
     except Exception:
         raise MailboxInputError('Credential store unavailable. Unlock the system keychain and retry local setup.') from None
     if not password:
