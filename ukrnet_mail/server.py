@@ -20,6 +20,8 @@ from .send import confirm_in_chat, register_send_tool
 from .smtp_submit import prepare_message, submit_smtp
 from .reply import register_reply_tool
 from .conversation import register_conversation_tool
+from .workflows import _SPECIAL, decode_mailbox, register_workflow_tools, register_forward_tool
+from .server_drafts import register_server_draft_tools
 from .attachments import register_attachment_tools
 from .mime_read import parse_structure, describe, render
 import certifi
@@ -34,6 +36,7 @@ server = FastMCP('UKR.NET Mail', instructions=(
 ))
 draft_store = register_draft_tools(server)
 default_account = ''
+_folder_roles = {}
 
 
 def connect_imap():
@@ -91,8 +94,38 @@ def list_folders(account: str = '') -> dict:
             return {'error': 'The server could not list folders; try again later.',
                     'diagnostic_code': 'imap_list_failed', 'failed_stage': 'list',
                     'stage_timings_ms': timings}
-        return {'folders': [row.decode('ascii', errors='replace') for row in folders],
-                'format': 'Raw IMAP LIST responses; folder names may use IMAP modified UTF-7.',
+        structured = []
+        roles = {}
+        for row in folders:
+            text = row.decode('ascii', errors='replace')
+            match = re.match(r'^\(([^)]*)\)\s+(NIL|"(?:[^"\\]|\\.)*")\s+(.*)$', text)
+            if not match:
+                structured.append({'identifier': text, 'display_name': text, 'delimiter': None,
+                                   'role': 'inbox' if text.casefold() == 'inbox' else None,
+                                   'total': None, 'unread': None})
+                if text.casefold() == 'inbox': roles['inbox'] = text
+                continue
+            flags, delimiter, encoded = match.groups()
+            encoded = encoded.strip('"').replace('\\"', '"').replace('\\\\', '\\')
+            role = next((name for flag, name in _SPECIAL.items()
+                         if flag.decode().casefold() in flags.casefold().split()), None)
+            total = unread = None
+            try:
+                stat, values = client.status('"' + encoded.replace('\\', '\\\\').replace('"', '\\"') + '"', '(MESSAGES UNSEEN)')
+                blob = b' '.join(values or []) if stat == 'OK' else b''
+                m_total = re.search(rb'\bMESSAGES\s+(\d+)', blob, re.I)
+                m_unread = re.search(rb'\bUNSEEN\s+(\d+)', blob, re.I)
+                total = int(m_total.group(1)) if m_total else None
+                unread = int(m_unread.group(1)) if m_unread else None
+            except Exception:
+                pass
+            item = {'identifier': encoded, 'display_name': decode_mailbox(encoded), 'delimiter': None if delimiter == 'NIL' else delimiter.strip('"'),
+                    'role': role, 'total': total, 'unread': unread}
+            structured.append(item)
+            if role: roles[role] = encoded
+        _folder_roles[account] = roles
+        return {'folders': structured,
+                'format': 'Structured IMAP folders; identifiers remain modified UTF-7 when applicable and unavailable counts are null.',
                 'stage_timings_ms': timings}
     except (OSError, ssl.SSLError, TimeoutError):
         timings.setdefault('connect', _elapsed_ms(started))
@@ -130,7 +163,7 @@ def _elapsed_ms(started):
     return round((time.monotonic() - started) * 1000, 1)
 
 
-def _open_mailbox(account, mailbox):
+def _open_mailbox(account, mailbox, readonly=True):
     if not account or account != account.lower() or not account.endswith('@ukr.net'):
         raise MailboxInputError('Provide your full lowercase @ukr.net account address.')
     if not mailbox or len(mailbox) > 512 or any(ord(c) < 32 or ord(c) > 126 for c in mailbox):
@@ -164,7 +197,7 @@ def _open_mailbox(account, mailbox):
         quoted = '"' + mailbox.replace('\\', '\\\\').replace('"', '\\"') + '"'
         started = time.monotonic()
         try:
-            status, _ = client.select(quoted, readonly=True)
+            status, _ = client.select(quoted, readonly=readonly)
         except imaplib.IMAP4.error as exc:
             timings['select'] = _elapsed_ms(started)
             raise ImapStageError('imap_select_failed', 'select',
@@ -360,6 +393,9 @@ register_recent_tool(server, _open_mailbox, _error, lambda: globals().get('defau
 register_attachment_tools(server, _open_mailbox, _error)
 register_reply_tool(server, draft_store, _open_mailbox, _error)
 register_conversation_tool(server, _open_mailbox, _error)
+register_workflow_tools(server, _open_mailbox, _error, lambda account, role: _folder_roles.get(account, {}).get(role))
+register_forward_tool(server, draft_store, _open_mailbox, _error)
+register_server_draft_tools(server, _open_mailbox, _error, lambda account, role: _folder_roles.get(account, {}).get(role))
 
 def main(argv=None):
     global default_account

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ukrnet-mail",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Access UKR.NET mail from a local MCP server",
   "author": {
     "name": "Nick Sergeenkov"
@@ -12,11 +12,11 @@
     "com.openai": {
       "interface": {
         "displayName": "UKR.NET Mail",
-        "shortDescription": "Read UKR.NET mail locally",
-        "longDescription": "Experimental local UKR.NET mail integration. Search folders, read selected messages and supported text attachments, inspect conversations, and prepare process-local drafts. Requires macOS Keychain, Python 3.10 or later, uv, network access, and a UKR.NET application password. First launch downloads dependencies. The local server connects directly to UKR.NET; selected mail can enter the assistant's context and is subject to the client provider's policies. Drafts are not synchronized or persistent. Sending is disabled by default. Installation has not yet been validated through the final marketplace channel.",
+        "shortDescription": "Work with UKR.NET mail locally",
+        "longDescription": "Local UKR.NET mail integration with structured folder counts, typed search, selected-message reading and triage, bounded conversation discovery, process-local and synchronized drafts, and reviewed attachment/forward preparation. Requires macOS Keychain, Python 3.10 or later, uv, network access, and a UKR.NET application password. First launch downloads locked dependencies. The local server connects directly to UKR.NET; selected mail can enter the assistant's context and is subject to the client provider's policies. Sending is disabled by default and requires explicit trusted chat approval when enabled.",
         "developerName": "Nick Sergeenkov",
         "category": "Productivity",
-        "capabilities": ["Search and read mail", "Prepare local drafts"],
+        "capabilities": ["Search and read mail", "Triage selected messages", "Prepare local and synchronized drafts"],
         "websiteURL": "https://github.com/nise-ua/ukrnet-mail-mcp"
       }
     }

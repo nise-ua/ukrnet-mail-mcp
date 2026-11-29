@@ -1,0 +1,85 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+from ukrnet_mail.drafts import register_draft_tools
+from ukrnet_mail.smtp_submit import prepare_message
+from ukrnet_mail.workflows import build_search, register_forward_tool, register_workflow_tools
+
+
+class Mailbox:
+    def __init__(self): self.calls = []
+    def uid(self, command, *args):
+        self.calls.append((command, *args))
+        if command == 'SEARCH': return 'OK', [b'2 7 9']
+        if command == 'STORE': return 'OK', [b'']
+        if command == 'FETCH': return 'OK', [(f'1 (UID {args[0]} FLAGS (\\Seen \\Flagged))'.encode(), b'')]
+        if command == 'MOVE': return 'OK', [b'42 7 99']
+        raise AssertionError(command)
+    def logout(self): pass
+
+
+class WorkflowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.server = FastMCP('workflow tests'); self.mailbox = Mailbox()
+        register_workflow_tools(self.server, lambda a, m, readonly=True: (self.mailbox, 42),
+                                lambda exc: {'error': 'redacted'}, lambda a, role: 'Trash' if role == 'trash' else None)
+
+    async def call(self, name, **args):
+        return json.loads((await self.server.call_tool(name, args))[0].text)
+
+    def test_compound_query_is_typed_and_unicode_safe(self):
+        self.assertEqual(build_search({'from': 'Олена', 'seen': False, 'flagged': True,
+                                       'since': '2026-01-01', 'before': '2026-02-01'}),
+                         ['FROM', 'Олена', 'UNSEEN', 'FLAGGED', 'SINCE', '01-Jan-2026', 'BEFORE', '01-Feb-2026'])
+        with self.assertRaises(ValueError): build_search({'raw': 'OR ALL'})
+        with self.assertRaises(ValueError): build_search({'subject': 'x\rALL'})
+
+    async def test_search_returns_exact_bounded_references(self):
+        result = await self.call('search_mail', account='me@ukr.net', mailbox='Inbox',
+                                 criteria={'subject': 'Привіт', 'seen': False}, limit=2)
+        self.assertEqual([x['uid'] for x in result['messages']], [2, 7])
+        self.assertTrue(result['incomplete']); self.assertEqual(result['resume_from_uid'], 8)
+        self.assertIn(('SEARCH', 'CHARSET', 'UTF-8', 'UID', '1:*', 'SUBJECT', 'Привіт', 'UNSEEN'), self.mailbox.calls)
+
+    async def test_state_and_move_require_fresh_exact_references(self):
+        state = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                uids=[7], read=True, starred=False)
+        self.assertTrue(state['outcomes'][0]['ok'])
+        moved = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                uids=[7], trash=True)
+        self.assertTrue(moved['outcomes'][0]['ok']); self.assertEqual(moved['outcomes'][0]['destination'], 'Trash')
+        duplicate = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                    uids=[7, 7], read=True)
+        self.assertIn('error', duplicate)
+
+
+class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_attachment_metadata_is_reviewable_and_payload_is_revalidated(self):
+        server = FastMCP('attachments'); store = register_draft_tools(server)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'звіт.txt'; path.write_text('hello')
+            result = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net', 'fields': {
+                'to': ['a@example.com'], 'attachment_refs': [str(path)]}}))[0].text)
+            self.assertEqual(result['attachments'][0]['name'], 'звіт.txt')
+            self.assertNotIn('local_ref', result['attachments'][0])
+            snapshot, _ = store.snapshot_for_send('me@ukr.net', result['id'])
+            message, _ = prepare_message(snapshot)
+            self.assertEqual(len(list(message.iter_attachments())), 1)
+            path.write_text('changed')
+            with self.assertRaises(ValueError): prepare_message(snapshot)
+
+    async def test_forward_never_returns_original_bytes(self):
+        server = FastMCP('forward'); store = register_draft_tools(server)
+        raw = b'Subject: Private\r\nMessage-ID: <x@example.org>\r\n\r\nsecret body'
+        class ForwardBox:
+            def uid(self, *args): return 'OK', [(b'1 (UID 5 RFC822.SIZE 66)', raw), b')']
+            def logout(self): pass
+        register_forward_tool(server, store, lambda a, m: (ForwardBox(), 9), lambda exc: {'error': 'redacted'})
+        result = json.loads((await server.call_tool('prepare_forward', {'account': 'me@ukr.net',
+            'reference_account': 'me@ukr.net', 'mailbox': 'Inbox', 'uid': 5, 'uidvalidity': 9,
+            'to': ['a@example.com'], 'body': 'FYI'}))[0].text)
+        self.assertEqual(result['attachments'][0]['media_type'], 'message/rfc822')
+        self.assertNotIn('secret body', json.dumps(result))

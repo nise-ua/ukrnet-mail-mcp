@@ -30,3 +30,10 @@ Work the frontier: tickets whose blockers are complete.
 | [22 — Report recent-mail scope accurately](issues/22-report-recent-mail-scope-accurately.md) | None |
 | [23 — Query the inbox directly](issues/23-query-the-inbox-directly.md) | None |
 | [24 — Streamline selected message reads](issues/24-streamline-selected-message-reads.md) | None |
+| [25 — Search with compound criteria and counts](issues/25-search-with-compound-criteria-and-counts.md) | None |
+| [26 — Change read and star state](issues/26-change-read-and-star-state.md) | None |
+| [27 — Move and trash selected messages](issues/27-move-and-trash-selected-messages.md) | 25 — Search with compound criteria and counts |
+| [28 — Synchronize drafts through IMAP](issues/28-synchronize-drafts-through-imap.md) | 25 — Search with compound criteria and counts |
+| [29 — Send bounded outgoing attachments](issues/29-send-bounded-outgoing-attachments.md) | None |
+| [30 — Forward a selected message safely](issues/30-forward-a-selected-message-safely.md) | 29 — Send bounded outgoing attachments |
+| [31 — Discover likely conversation messages](issues/31-discover-likely-conversation-messages.md) | 25 — Search with compound criteria and counts |

@@ -9,6 +9,7 @@ import certifi
 
 from .credentials import get_password
 from .thread_ids import MESSAGE_ID
+from .workflows import read_attachment
 
 # Intentionally accept only simple ASCII mailboxes, not display names or SMTPUTF8.
 _ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\Z", re.ASCII)
@@ -20,8 +21,6 @@ def prepare_message(snapshot):
     account = snapshot['account']
     if not isinstance(account, str) or not _ACCOUNT.fullmatch(account):
         raise ValueError('Invalid sender account.')
-    if snapshot['attachments']:
-        raise ValueError('Sending attachments is unavailable.')
     recipients = []
     for field in ('to', 'cc', 'bcc'):
         values = snapshot[field]
@@ -48,6 +47,10 @@ def prepare_message(snapshot):
                 raise ValueError('Invalid threading headers.')
             message[header] = value
     message.set_content(snapshot['body'])
+    for attachment in snapshot['attachments']:
+        data = read_attachment(attachment)
+        main, sub = attachment['media_type'].split('/', 1)
+        message.add_attachment(data, maintype=main, subtype=sub, filename=attachment['name'])
     return message, recipients
 
 

@@ -2,6 +2,7 @@
 import secrets
 import threading
 import time
+from .workflows import attachment_metadata
 
 from mcp.server.fastmcp import FastMCP
 
@@ -9,7 +10,7 @@ _MAX_DRAFTS = 100
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_RECIPIENTS = 50
 _MAX_HEADER_BYTES = 998
-_FIELDS = {'to', 'cc', 'bcc', 'subject', 'body'}
+_FIELDS = {'to', 'cc', 'bcc', 'subject', 'body', 'attachment_refs'}
 
 
 class DraftStore:
@@ -27,10 +28,12 @@ class DraftStore:
     @staticmethod
     def _normalize(fields):
         if not isinstance(fields, dict) or set(fields) - _FIELDS:
-            raise ValueError('Only to, cc, bcc, subject and body are supported; attachments are not supported.')
+            raise ValueError('Only recipients, subject, body and attachment_refs are supported.')
         result = {}
         for key, value in fields.items():
-            if key in ('to', 'cc', 'bcc'):
+            if key == 'attachment_refs':
+                result['attachments'] = attachment_metadata(value or [])
+            elif key in ('to', 'cc', 'bcc'):
                 if value is None:
                     value = []
                 if not isinstance(value, list) or len(value) > _MAX_RECIPIENTS or any(not isinstance(v, str) or not v or len(v.encode('utf-8')) > _MAX_HEADER_BYTES or '\r' in v or '\n' in v for v in value):
@@ -45,8 +48,13 @@ class DraftStore:
         return result
 
     @staticmethod
-    def _copy(draft):
-        return {key: list(value) if isinstance(value, list) else value for key, value in draft.items()}
+    def _copy(draft, private=False):
+        result = {key: list(value) if isinstance(value, list) else value for key, value in draft.items()}
+        if not private:
+            result['attachments'] = [{k: v for k, v in item.items()
+                                      if k in ('name', 'media_type', 'size', 'sha256')}
+                                     for item in draft.get('attachments', [])]
+        return result
 
     def create(self, account, fields, threading_headers=None):
         if not self._account(account):
@@ -116,7 +124,16 @@ class DraftStore:
             revision = self._revisions[draft_id]
             if self._send_claims.get(draft_id) == revision:
                 return None
-            return self._copy(draft), revision
+            return self._copy(draft, private=True), revision
+
+    def add_embedded(self, account, draft_id, metadata):
+        with self._lock:
+            draft = self._drafts.get(draft_id)
+            if not draft or draft['account'] != account or draft_id in self._sending:
+                return {'error': 'Draft not found.'}
+            draft['attachments'].append(metadata)
+            self._revisions[draft_id] += 1
+            return self._copy(draft)
 
     def claim_for_send(self, account, draft_id, revision, deadline):
         """Atomically reserve one version before any external send attempt."""
@@ -141,7 +158,7 @@ def register_draft_tools(server: FastMCP, store=None):
 
     @server.tool()
     def create_draft(account: str, fields: dict) -> dict:
-        """Create an unsent, process-local draft and return its complete contents and ID. Use that ID directly with update_draft; listing or inspecting first is unnecessary. Attachments are unsupported."""
+        """Create an unsent local draft. attachment_refs are trusted local paths; only metadata enters tool results."""
         return store.create(account, fields)
 
     @server.tool()
@@ -156,7 +173,7 @@ def register_draft_tools(server: FastMCP, store=None):
 
     @server.tool()
     def update_draft(account: str, draft_id: str, fields: dict) -> dict:
-        """Update only specified fields. Set a field to null to clear it. Attachments are unsupported."""
+        """Update only specified fields. attachment_refs replace attachments after bounded local validation."""
         return store.update(account, draft_id, fields)
 
     @server.tool()

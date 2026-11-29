@@ -1,7 +1,9 @@
 """Group an explicitly supplied, bounded set of message references."""
 import re
+from datetime import timedelta
 from email import policy
 from email.parser import BytesHeaderParser
+from email.utils import parsedate_to_datetime
 
 from .limits import bounded_mail_operation
 from .fetch_validation import header_section_matches
@@ -68,5 +70,76 @@ def register_conversation_tool(server, open_mailbox, error):
             return error(exc)
         finally:
             if client is not None:
+                try: client.logout()
+                except Exception: pass
+
+    @server.tool()
+    @bounded_mail_operation
+    def discover_conversation(account: str, reference_account: str, mailbox: str,
+                              uid: int, uidvalidity: int, limit: int = 20) -> dict:
+        """Discover bounded same-folder candidates, then group only by Message-ID threading evidence."""
+        if account != reference_account or uid < 1 or uidvalidity < 1 or not 2 <= limit <= 20:
+            return {'error': 'Provide one exact message reference and a limit from 2 to 20.'}
+        client = None
+        try:
+            client, current = open_mailbox(account, mailbox)
+            if current != uidvalidity: return {'error': 'Stale message reference: UIDVALIDITY changed.'}
+            section = '(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0.8192>)'
+            status, rows = client.uid('FETCH', str(uid), section)
+            parts = [x for x in (rows or []) if isinstance(x, tuple) and len(x) == 2]
+            if status != 'OK' or len(parts) != 1: return {'error': 'Seed message is unavailable.'}
+            seed_headers = BytesHeaderParser(policy=policy.default).parsebytes(parts[0][1])
+            seed_ids = _ID.findall(' '.join(str(x) for x in seed_headers.get_all('Message-ID', [])))
+            parent_ids = _ID.findall(' '.join(str(x) for name in ('References', 'In-Reply-To') for x in seed_headers.get_all(name, [])))
+            evidence = (seed_ids[:1] + parent_ids)[-10:]
+            if not evidence:
+                return {'messages': [{'reference_account': account, 'mailbox': mailbox, 'uid': uid, 'uidvalidity': current}],
+                        'incomplete': True, 'uncertain': True, 'missing_evidence': ['Message-ID and parent headers'],
+                        'searched_scope': {'mailbox': mailbox, 'candidate_limit': limit}}
+            candidates = {uid}
+            for message_id in evidence:
+                if len(candidates) >= limit: break
+                status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'OR', 'HEADER', 'References', message_id,
+                                           'HEADER', 'In-Reply-To', message_id)
+                if status == 'OK' and found and isinstance(found[0], bytes):
+                    candidates.update(int(x) for x in found[0].split() if x.isdigit())
+            subject = re.sub(r'^\s*(?:(?:re|fw|fwd)\s*:\s*)+', '', str(seed_headers.get('Subject', '')), flags=re.I).strip()
+            try:
+                sent = parsedate_to_datetime(str(seed_headers.get('Date', '')))
+            except (TypeError, ValueError):
+                sent = None
+            if subject and sent and len(candidates) < limit:
+                status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'SUBJECT', subject,
+                                           'SENTSINCE', (sent - timedelta(days=30)).strftime('%d-%b-%Y'),
+                                           'SENTBEFORE', (sent + timedelta(days=31)).strftime('%d-%b-%Y'))
+                if status == 'OK' and found and isinstance(found[0], bytes):
+                    candidates.update(int(x) for x in found[0].split() if x.isdigit())
+            candidates = sorted(candidates)[:limit]
+            status, rows = client.uid('FETCH', ','.join(map(str, candidates)), section)
+            entries = {}
+            for item in rows or []:
+                if not (isinstance(item, tuple) and len(item) == 2): continue
+                match = re.search(rb'\bUID\s+(\d+)\b', item[0], re.I)
+                if not match: continue
+                hdr = BytesHeaderParser(policy=policy.default).parsebytes(item[1])
+                ids = _ID.findall(' '.join(str(x) for x in hdr.get_all('Message-ID', [])))
+                parents = _ID.findall(' '.join(str(x) for n in ('References', 'In-Reply-To') for x in hdr.get_all(n, [])))
+                entries[int(match.group(1))] = (ids[0] if len(ids) == 1 else None, parents)
+            known = set(evidence); related = {uid}; changed = True
+            while changed:
+                changed = False
+                for candidate, (mid, parents) in entries.items():
+                    ids = set(parents + ([mid] if mid else []))
+                    if candidate not in related and ids & known:
+                        related.add(candidate); known.update(ids); changed = True
+            return {'messages': [{'reference_account': account, 'mailbox': mailbox, 'uid': x, 'uidvalidity': current}
+                                 for x in sorted(related)],
+                    'searched_scope': {'mailbox': mailbox, 'candidate_limit': limit, 'candidate_count': len(candidates)},
+                    'incomplete': len(candidates) >= limit, 'uncertain': any(not entries.get(x, (None,))[0] for x in related),
+                    'missing_evidence': [x for x in candidates if x not in entries],
+                    'notice': 'Subject and proximity never establish membership; only standard threading headers do.'}
+        except Exception as exc: return error(exc)
+        finally:
+            if client:
                 try: client.logout()
                 except Exception: pass

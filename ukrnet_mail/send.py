@@ -29,7 +29,8 @@ def review_text(snapshot):
         if isinstance(value, list):
             value = ', '.join(value)
         lines.append(f'{title}: {_visible(value)}')
-    lines.extend(['Attachments: None (attachment sending is unavailable)', '', 'Body:',
+    attachments = ', '.join(f"{x['name']} ({x['media_type']}, {x['size']} bytes, sha256 {x['sha256']})" for x in snapshot.get('attachments', [])) or 'None'
+    lines.extend([f'Attachments: {attachments}', '', 'Body:',
                   _visible(snapshot['body'])])
     return '\n'.join(lines)
 
@@ -55,7 +56,7 @@ def register_send_tool(server, store, confirm, submit, *, validate=None):
     """Register with trusted adapters; submit returns True only for full SMTP acceptance."""
     @server.tool()
     async def send_draft(account: str, draft_id: str, ctx: Context) -> dict:
-        """Show the exact draft for approval in chat before sending. Attachments are unavailable."""
+        """Show the exact draft and attachment digests for approval before one send attempt."""
         result = store.snapshot_for_send(account, draft_id)
         if result is None:
             return {'error': 'Draft not found or already submitted; inspect it before taking further action.'}
