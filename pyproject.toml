@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build==0.11.7"]
+requires = ["uv_build==0.13.10"]
 build-backend = "uv_build"
 
 [project]
@@ -9,7 +9,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["mcp==1.30.0", "keyring==25.7.0", "certifi==2026.11.20"]
+dependencies = ["mcp==2.3.0", "keyring==25.7.0", "certifi==2026.11.20"]
 
 [project.scripts]
 ukrnet-mail = "ukrnet_mail.server:main"
