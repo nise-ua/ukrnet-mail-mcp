@@ -22,7 +22,7 @@ class BoundedIMAP4SSL(imaplib.IMAP4_SSL):
         if remaining <= 0:
             raise TimeoutError('IMAP operation timed out')
         self.sock.settimeout(min(remaining, 30))
-        chunk = self.file.read1(16384)
+        chunk = self.sock.recv(16384)
         if not chunk:
             raise self.abort('IMAP connection closed')
         self._received_bytes += len(chunk)

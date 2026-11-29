@@ -1,4 +1,3 @@
-import io
 import socket
 import threading
 import unittest
@@ -8,7 +7,16 @@ from ukrnet_mail.bounded_imap import BoundedIMAP4SSL, MAX_LITERAL_BYTES, MAX_LIN
 
 
 class Socket:
+    def __init__(self, data=b''):
+        self.data = data
+        self.read_count = 0
+
     def settimeout(self, timeout): self.timeout = timeout
+
+    def recv(self, size):
+        self.read_count += 1
+        chunk, self.data = self.data[:size], self.data[size:]
+        return chunk
 
 
 def transport(data):
@@ -16,8 +24,7 @@ def transport(data):
     client._deadline = 100
     client._read_buffer = bytearray()
     client._received_bytes = 0
-    client.sock = Socket()
-    client.file = io.BufferedReader(io.BytesIO(data))
+    client.sock = Socket(data)
     return client
 
 
@@ -34,7 +41,7 @@ class BoundedIMAPTests(unittest.TestCase):
         client = transport(b'secret')
         with self.assertRaises(client.abort):
             client.read(MAX_LITERAL_BYTES + 1)
-        self.assertEqual(client.file.tell(), 0)
+        self.assertEqual(client.sock.read_count, 0)
 
     @patch('ukrnet_mail.bounded_imap.time.monotonic', return_value=1)
     def test_rejects_oversize_line(self, clock):
@@ -47,7 +54,7 @@ class BoundedIMAPTests(unittest.TestCase):
         client = transport(b'not read')
         with self.assertRaises(TimeoutError):
             client.readline()
-        self.assertEqual(client.file.tell(), 0)
+        self.assertEqual(client.sock.read_count, 0)
 
     @patch('ukrnet_mail.bounded_imap.time.monotonic', return_value=1)
     def test_aggregate_bytes_are_bounded_across_reads(self, clock):
