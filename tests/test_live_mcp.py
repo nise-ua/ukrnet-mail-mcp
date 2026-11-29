@@ -72,9 +72,11 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
             await session.initialize()
             listed = await session.list_tools()
             names = {tool.name for tool in listed.tools}
-            expected = {'list_folders', 'search_messages', 'inspect_headers', 'read_message', 'check_recent_mail',
+            expected = {'list_folders', 'search_messages', 'search_mail', 'inspect_headers', 'read_message', 'check_recent_mail',
                         'retrieve_attachment', 'prepare_reply', 'inspect_conversation', 'create_draft',
-                        'list_drafts', 'inspect_draft', 'update_draft', 'delete_draft'}
+                        'discover_conversation', 'set_message_state', 'move_messages', 'list_drafts', 'inspect_draft',
+                        'update_draft', 'delete_draft', 'create_server_draft', 'list_server_drafts',
+                        'inspect_server_draft', 'replace_server_draft', 'delete_server_draft', 'prepare_forward'}
             self.assertTrue(expected <= names, 'Expected MCP tools are missing')
             self.assertNotIn('send_draft', names, 'Default MCP launch must keep sending disabled')
 
@@ -89,7 +91,7 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
                 return value
 
             folders = await call('list_folders', {})
-            self.assertTrue(any('INBOX' in folder.upper() for folder in folders['folders']))
+            self.assertTrue(any('INBOX' in folder['identifier'].upper() for folder in folders['folders']))
             reference = None
             # Delivery can be asynchronous; only search is retried, never the send.
             for attempt in range(6):
@@ -100,6 +102,8 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
                 if attempt < 5:
                     await asyncio.sleep(5)
             self.assertIsNotNone(reference, 'Fixture not found; inspect mailbox before rerunning')
+            typed = await call('search_mail', {'mailbox': 'INBOX', 'criteria': {'subject': token, 'seen': False}})
+            self.assertTrue(any(item['uid'] == reference['uid'] for item in typed['messages']))
             args = {'account': account, **reference}
             headers = await call('inspect_headers', args)
             self.assertIn(subject, headers['headers']['Subject'])
@@ -112,6 +116,12 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
             conversation = await call('inspect_conversation', {'account': account, 'reference_account': account,
                 'mailbox': 'INBOX', 'uidvalidity': reference['uidvalidity'], 'seed_uid': reference['uid'], 'candidate_uids': []})
             self.assertEqual([item['uid'] for item in conversation['messages']], [reference['uid']])
+            discovered = await call('discover_conversation', {**args, 'limit': 5})
+            self.assertTrue(discovered['incomplete'])
+            self.assertIn('uid_start', discovered['searched_scope'])
+            state = await call('set_message_state', {'account': account, 'mailbox': 'INBOX',
+                'uidvalidity': reference['uidvalidity'], 'uids': [reference['uid']], 'read': True, 'starred': True})
+            self.assertTrue(state['outcomes'][0]['ok'])
             recent = await call('check_recent_mail', {'mailbox': 'INBOX', 'days': 2, 'limit': 10})
             self.assertEqual(recent['mailbox'], 'INBOX')
             self.assertTrue(all(item['reference']['uid'] > 0 for item in recent['messages']))
@@ -127,6 +137,22 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await call('inspect_draft', draft_args))['body'], body)
             self.assertEqual((await call('update_draft', {**draft_args, 'fields': {'body': 'Updated'}}))['body'], 'Updated')
             self.assertTrue((await call('delete_draft', draft_args))['deleted'])
+            synced = await call('create_server_draft', {'account': account, 'fields': {
+                'to': [account], 'subject': token + ' synchronized Привіт', 'body': body}})
+            synced_ref = synced['reference']
+            synced_args = {'account': account, 'mailbox': synced_ref['mailbox'], 'uid': synced_ref['uid'],
+                           'uidvalidity': synced_ref['uidvalidity']}
+            self.assertEqual((await call('inspect_server_draft', synced_args))['body'].strip(), body)
+            replaced = await call('replace_server_draft', {**synced_args,
+                'fields': {'body': 'Updated across clients'}})
+            self.assertFalse(replaced['atomic'])
+            replacement = replaced['reference']
+            self.assertTrue((await call('delete_server_draft', {'account': account, 'mailbox': replacement['mailbox'],
+                'uid': replacement['uid'], 'uidvalidity': replacement['uidvalidity']}))['deleted'])
+            movable = await call('create_server_draft', {'account': account, 'fields': {'subject': token + ' move fixture'}})
+            moved = await call('move_messages', {'account': account, 'mailbox': movable['reference']['mailbox'],
+                'uidvalidity': movable['reference']['uidvalidity'], 'uids': [movable['reference']['uid']], 'trash': True})
+            self.assertTrue(moved['outcomes'][0]['ok'])
             deleted = await session.call_tool('inspect_draft', draft_args)
             self.assertIn('error', deleted.structuredContent or json.loads(deleted.content[0].text))
             stale = await session.call_tool('read_message', {**args, 'uidvalidity': reference['uidvalidity'] + 1})

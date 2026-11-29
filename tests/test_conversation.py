@@ -55,3 +55,29 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                     (b'2 (UID 2 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT)]<0> {20}', b'Message-ID: <two@example.org>\r\nReferences: ' + invalid + b'\r\n\r\n'), b')']
             self.mailbox.uid = fetch
             self.assertEqual([x['uid'] for x in (await self.call())['messages']], [1])
+
+    async def test_discovery_reports_bounded_scope_and_ignores_same_subject_without_thread_evidence(self):
+        seed = (b'1 (UID 10 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {100}',
+                b'Message-ID: <seed@example.org>\r\nSubject: Re: Project\r\nDate: Sat, 1 Nov 2026 12:00:00 +0000\r\n\r\n')
+        related = (b'2 (UID 11 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {100}',
+                   b'Message-ID: <reply@example.org>\r\nReferences: <seed@example.org>\r\nSubject: Changed\r\n\r\n')
+        unrelated = (b'3 (UID 12 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {100}',
+                     b'Message-ID: <other@example.org>\r\nSubject: Project\r\n\r\n')
+        class DiscoveryBox:
+            def uid(self, command, *args):
+                if command == 'FETCH' and args[0] == '10': return 'OK', [seed, b')']
+                if command == 'SEARCH':
+                    in_first_window = any(isinstance(x, str) and x.startswith('1:') for x in args)
+                    return 'OK', [((b'11 12' if 'OR' in args else b'12') if in_first_window else b'')]
+                if command == 'FETCH': return 'OK', [seed, b')', related, b')', unrelated, b')']
+                raise AssertionError((command, args))
+            def logout(self): pass
+        server = FastMCP('discovery')
+        register_conversation_tool(server, lambda a, m: (DiscoveryBox(), 42), lambda exc: {'error': 'redacted'})
+        result = json.loads((await server.call_tool('discover_conversation', {'account': 'me@ukr.net',
+            'reference_account': 'me@ukr.net', 'mailbox': 'INBOX', 'uid': 10, 'uidvalidity': 42, 'limit': 5}))[0].text)
+        self.assertNotIn('error', result, result)
+        self.assertEqual([x['uid'] for x in result['messages']], [10, 11])
+        self.assertTrue(result['incomplete'])
+        self.assertEqual(result['searched_scope']['uid_start'], 1)
+        self.assertEqual(result['searched_scope']['threading_evidence_limit'], 10)
