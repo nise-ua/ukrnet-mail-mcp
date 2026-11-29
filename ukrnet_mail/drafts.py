@@ -141,7 +141,7 @@ def register_draft_tools(server: FastMCP, store=None):
 
     @server.tool()
     def create_draft(account: str, fields: dict) -> dict:
-        """Create an unsent, process-local draft. fields can contain to, cc, bcc, subject, body. Attachments are unsupported."""
+        """Create an unsent, process-local draft and return its complete contents and ID. Use that ID directly with update_draft; listing or inspecting first is unnecessary. Attachments are unsupported."""
         return store.create(account, fields)
 
     @server.tool()

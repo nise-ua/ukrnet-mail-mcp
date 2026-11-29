@@ -1,6 +1,6 @@
 # Marketplace research and status
 
-Last checked: 2026-11-28. This is a planning record, not a claim that the project is eligible, submitted, approved, published or listed. The project now has a public GitHub repository, an MIT license, an experimental Codex plugin and a public Git-backed catalog that installs the v0.1.0 tag. GitHub release assets are pending. The public vendor directories below have no live listing. Do not advertise sending as available in marketplace materials. Recheck vendor rules and account permissions before taking any publication action.
+Last checked: 2026-11-28. The project has a public GitHub repository, an MIT license, an experimental Codex plugin, a public Git-backed catalog that installs the v0.1.0 tag, and a published v0.1.0 GitHub Release with assets. The public vendor directories below have no live listing. Do not advertise sending as available in marketplace materials. Recheck vendor rules and account permissions before taking any publication action.
 
 Ticket 09 records a fresh macOS arm64 wheel installation and a Codex app-server connection using simulated IMAP, as well as earlier approval tests with simulated SMTP. It does not establish marketplace installation or real-provider behavior. Ticket 10 remains open and blocks publication. Claude and Cursor validation was deferred by the user; do not claim those distribution channels have been tested.
 

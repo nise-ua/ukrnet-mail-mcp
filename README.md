@@ -50,11 +50,15 @@ Use a dedicated UKR.NET application password, never your main account password. 
 
 Sending is unavailable by default. To expose the send tool, start the server with `--enable-chat-send`; every send still requires a supported client to show an approval prompt. Drafts remain local to the server process and are discarded when it stops.
 
+`create_draft` returns the complete draft and its ID. To revise a draft you just created, pass that ID directly to `update_draft`; `list_drafts` and `inspect_draft` are for finding or reviewing drafts later, not required steps in create-to-edit.
+
 ## Development
 
 ```sh
 python -m unittest discover -s tests
 ```
+
+Measure local MCP framework and stdio overhead with `python scripts/measure_mcp_overhead.py`. The benchmark uses process-local drafts and never accesses credentials or a mailbox.
 
 See [PERFORMANCE.md](PERFORMANCE.md) for search limits and [docs/marketplace-status.md](docs/marketplace-status.md) for distribution details.
 

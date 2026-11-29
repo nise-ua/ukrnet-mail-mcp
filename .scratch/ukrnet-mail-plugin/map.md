@@ -22,3 +22,8 @@ Work the frontier: tickets whose blockers are complete.
 | [14 — Check recent mail efficiently](issues/14-check-recent-mail-efficiently.md) | 02 — Find and inspect messages; 11 — Bound resource use and validate performance |
 | [15 — Support Keychain and MCP configuration credentials](issues/15-support-configured-credentials.md) | 01 — Connect an account and list folders |
 | [16 — Automate GitHub CI and releases](issues/16-automate-github-ci-and-releases.md) | None — can start immediately; publishing remains subject to ticket 10 and RELEASE.md |
+| [17 — Diagnose live IMAP access failure](issues/17-diagnose-live-imap-access.md) | None |
+| [18 — Reduce IMAP session churn](issues/18-reduce-imap-session-churn.md) | 17 for live measurements |
+| [19 — Reduce repeated message fetches](issues/19-reduce-repeated-message-fetches.md) | None |
+| [20 — Streamline draft workflows](issues/20-streamline-draft-workflow.md) | None |
+| [21 — Measure MCP call overhead](issues/21-measure-mcp-call-overhead.md) | None |

@@ -62,6 +62,28 @@ class ReadTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(mailbox.requests), 2)
         self.assertIn('BODY.PEEK[1]', mailbox.requests[1])
 
+    async def test_read_batches_headers_with_structure_for_shorter_workflow(self):
+        headers = b'From: sender@example.org\r\nSubject: Batched\r\nMessage-ID: <one@example.org>\r\n\r\n'
+        class Mailbox:
+            def __init__(self): self.requests = []
+            def login(self, *args): pass
+            def select(self, *args, **kwargs): return 'OK', [b'1']
+            def response(self, name): return name, [b'123']
+            def uid(self, command, uid, request):
+                self.requests.append(request)
+                if 'BODYSTRUCTURE' in request:
+                    return 'OK', [(b'1 (UID 5 BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 5 1 NIL NIL NIL) BODY[HEADER.FIELDS (DATE FROM TO CC SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)]<0> {78}', headers), b')']
+                return 'OK', [(b'1 (UID 5 BODY[1]<0> {5}', b'hello'), b')']
+            def logout(self): pass
+        mailbox = Mailbox()
+        with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=mailbox):
+            result = await server.call_tool('read_message', {'account': 'person@ukr.net', 'reference_account': 'person@ukr.net', 'mailbox': 'INBOX', 'uid': 5, 'uidvalidity': 123})
+        payload = json.loads(result[0].text)
+        self.assertEqual(payload['headers']['Subject'], ['Batched'])
+        self.assertEqual(payload['content'], 'hello')
+        self.assertEqual(len(mailbox.requests), 2)
+        self.assertIn('BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS', mailbox.requests[0])
+
     async def test_html_is_inert_and_oversize_identified(self):
         class Mailbox:
             def login(self, *args): pass

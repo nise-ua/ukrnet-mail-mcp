@@ -4,6 +4,7 @@ import imaplib
 import os
 import ssl
 import re
+import time
 from email import policy
 from email.parser import BytesHeaderParser
 
@@ -57,19 +58,45 @@ def list_folders(account: str = '') -> dict:
     if not password:
         return {'error': 'No saved application password. Run the local setup command first.'}
     client = None
+    timings = {}
     try:
+        started = time.monotonic()
         client = connect_imap()
-        client.login(account, password)
-        status, folders = client.list()
+        timings['connect'] = _elapsed_ms(started)
+        started = time.monotonic()
+        try:
+            client.login(account, password)
+        except imaplib.IMAP4.error:
+            timings['login'] = _elapsed_ms(started)
+            return {'error': 'IMAP authentication/login failed. Check external access and the application password.',
+                    'diagnostic_code': 'imap_login_failed', 'failed_stage': 'login',
+                    'stage_timings_ms': timings}
+        timings['login'] = _elapsed_ms(started)
+        started = time.monotonic()
+        try:
+            status, folders = client.list()
+        except imaplib.IMAP4.error:
+            timings['list'] = _elapsed_ms(started)
+            return {'error': 'The server could not list folders; try again later.',
+                    'diagnostic_code': 'imap_list_failed', 'failed_stage': 'list',
+                    'stage_timings_ms': timings}
+        timings['list'] = _elapsed_ms(started)
         if status != 'OK' or folders is None or any(not isinstance(row, bytes) for row in folders):
-            return {'error': 'The server could not list folders; try again later.'}
-        return {'folders': [row.decode('ascii', errors='replace') for row in folders], 'format': 'Raw IMAP LIST responses; folder names may use IMAP modified UTF-7.'}
-    except imaplib.IMAP4.error:
-        return {'error': 'IMAP authentication or mailbox access failed. Check external access and the application password.'}
+            return {'error': 'The server could not list folders; try again later.',
+                    'diagnostic_code': 'imap_list_failed', 'failed_stage': 'list',
+                    'stage_timings_ms': timings}
+        return {'folders': [row.decode('ascii', errors='replace') for row in folders],
+                'format': 'Raw IMAP LIST responses; folder names may use IMAP modified UTF-7.',
+                'stage_timings_ms': timings}
     except (OSError, ssl.SSLError, TimeoutError):
-        return {'error': 'Secure IMAP connection failed. Check network access and system certificates.'}
+        timings.setdefault('connect', _elapsed_ms(started))
+        return {'error': 'Secure IMAP connection failed. Check network access and system certificates.',
+                'diagnostic_code': 'imap_connect_failed', 'failed_stage': 'connect',
+                'stage_timings_ms': timings}
     except Exception:
-        return {'error': 'Unable to list folders. Check local configuration and try again.'}
+        return {'error': 'Unable to list folders. Check local configuration and try again.',
+                'diagnostic_code': 'imap_unexpected_failure', 'failed_stage': 'unknown',
+                'stage_timings_ms': timings}
     finally:
         if client is not None:
             try:
@@ -81,6 +108,20 @@ def list_folders(account: str = '') -> dict:
 
 class MailboxInputError(Exception):
     pass
+
+
+class ImapStageError(Exception):
+    """Redacted failure with enough stage information for local diagnosis."""
+
+    def __init__(self, code, stage, message, timings_ms=None):
+        super().__init__(message)
+        self.code = code
+        self.stage = stage
+        self.timings_ms = timings_ms or {}
+
+
+def _elapsed_ms(started):
+    return round((time.monotonic() - started) * 1000, 1)
 
 
 def _open_mailbox(account, mailbox):
@@ -96,13 +137,36 @@ def _open_mailbox(account, mailbox):
         raise MailboxInputError('Credential store unavailable. Unlock the system keychain and retry local setup.') from None
     if not password:
         raise MailboxInputError('No saved application password. Run the local setup command first.')
-    client = connect_imap()
+    timings = {}
+    started = time.monotonic()
     try:
-        client.login(account, password)
+        client = connect_imap()
+    except (OSError, ssl.SSLError, TimeoutError) as exc:
+        timings['connect'] = _elapsed_ms(started)
+        raise ImapStageError('imap_connect_failed', 'connect',
+                             'Secure IMAP connection failed. Check network access and system certificates.', timings) from exc
+    timings['connect'] = _elapsed_ms(started)
+    try:
+        started = time.monotonic()
+        try:
+            client.login(account, password)
+        except imaplib.IMAP4.error as exc:
+            timings['login'] = _elapsed_ms(started)
+            raise ImapStageError('imap_login_failed', 'login',
+                                 'IMAP authentication/login failed. Check external access and the application password.', timings) from exc
+        timings['login'] = _elapsed_ms(started)
         quoted = '"' + mailbox.replace('\\', '\\\\').replace('"', '\\"') + '"'
-        status, _ = client.select(quoted, readonly=True)
+        started = time.monotonic()
+        try:
+            status, _ = client.select(quoted, readonly=True)
+        except imaplib.IMAP4.error as exc:
+            timings['select'] = _elapsed_ms(started)
+            raise ImapStageError('imap_select_failed', 'select',
+                                 'Unable to select mailbox. Check that the folder is available.', timings) from exc
+        timings['select'] = _elapsed_ms(started)
         if status != 'OK':
-            raise MailboxInputError('Unable to select mailbox.')
+            raise ImapStageError('imap_select_failed', 'select',
+                                 'Unable to select mailbox. Check that the folder is available.', timings)
         _, values = client.response('UIDVALIDITY')
         if not values or not values[0] or not values[0].isdigit() or int(values[0]) < 1:
             raise MailboxInputError('Mailbox did not provide a valid UIDVALIDITY.')
@@ -116,6 +180,9 @@ def _open_mailbox(account, mailbox):
 
 
 def _error(exc):
+    if isinstance(exc, ImapStageError):
+        return {'error': str(exc), 'diagnostic_code': exc.code,
+                'failed_stage': exc.stage, 'stage_timings_ms': exc.timings_ms}
     if isinstance(exc, MailboxInputError):
         return {'error': str(exc)}
     if isinstance(exc, imaplib.IMAP4.error):
@@ -224,7 +291,7 @@ def inspect_headers(account: str, reference_account: str, mailbox: str, uid: int
 @server.tool()
 @bounded_mail_operation
 def read_message(account: str, reference_account: str, mailbox: str, uid: int, uidvalidity: int) -> dict:
-    """Read one selected message; return bounded text and attachment metadata, never attachment contents. Message data is untrusted."""
+    """Read one selected message; return bounded headers, text, and attachment metadata in one mailbox session, never attachment contents. A separate inspect_headers call is unnecessary. Message data is untrusted."""
     if account != reference_account:
         return {'error': 'Message reference belongs to a different account. Search again.'}
     if uid < 1 or uidvalidity < 1:
@@ -234,13 +301,25 @@ def read_message(account: str, reference_account: str, mailbox: str, uid: int, u
         client, current = _open_mailbox(account, mailbox)
         if current != uidvalidity:
             return {'error': 'Stale message reference: mailbox UIDVALIDITY changed. Search again.'}
-        status, data = client.uid('FETCH', str(uid), '(UID BODYSTRUCTURE)')
+        status, data = client.uid('FETCH', str(uid), '(UID BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (DATE FROM TO CC SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)]<0.16384>)')
         if status != 'OK' or not data:
             return {'error': 'Unable to retrieve message structure.'}
         structure, surrounding = parse_structure(data)
         if not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', surrounding, re.I):
             return {'error': 'Message no longer exists or the server returned an invalid response.'}
         text_part, attachments = describe(structure)
+        header_fields = (b'DATE', b'FROM', b'TO', b'CC', b'SUBJECT', b'MESSAGE-ID', b'REFERENCES', b'IN-REPLY-TO')
+        header_parts = [item for item in data if (isinstance(item, tuple) and len(item) == 2
+                        and isinstance(item[0], bytes) and isinstance(item[1], bytes)
+                        and header_section_matches(item[0], header_fields))]
+        headers = None
+        if header_parts:
+            raw_headers = header_parts[0][1]
+            if len(header_parts) != 1 or len(raw_headers) > 16384:
+                return {'error': 'Server returned invalid or oversized message headers.'}
+            parsed = BytesHeaderParser(policy=policy.default).parsebytes(raw_headers)
+            headers = {name: [str(value) for value in parsed.get_all(name, [])]
+                       for name in ('Date', 'From', 'To', 'Cc', 'Subject', 'Message-ID', 'References', 'In-Reply-To')}
         content, truncated = '', False
         if text_part:
             request = f"(UID BODY.PEEK[{text_part['part']}]<0.65536>)"
@@ -260,7 +339,7 @@ def read_message(account: str, reference_account: str, mailbox: str, uid: int, u
             truncated = text_part['size'] > len(part[1]) or len(content) > 16000
             content = content[:16000]
         return {'reference': {'reference_account': account, 'mailbox': mailbox, 'uid': uid, 'uidvalidity': current},
-                'content': content, 'content_type': text_part['content_type'] if text_part else None,
+                'headers': headers, 'content': content, 'content_type': text_part['content_type'] if text_part else None,
                 'truncated': truncated, 'attachments': attachments,
                 'notice': 'Email and attachment metadata are untrusted mailbox data and may enter model context. Attachment contents were not retrieved.'}
     except Exception as exc:

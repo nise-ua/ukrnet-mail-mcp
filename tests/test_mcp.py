@@ -1,4 +1,5 @@
 import os
+import json
 import ssl
 import unittest
 from unittest.mock import patch
@@ -62,7 +63,24 @@ class FolderToolTests(unittest.IsolatedAsyncioTestCase):
                 pass
         with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=Mailbox()):
             result = await server.call_tool('list_folders', {'account': 'person@ukr.net'})
-        self.assertIn('authentication', str(result))
+        self.assertIn('login', str(result))
+        self.assertNotIn('secret', str(result))
+        payload = json.loads(result[0].text)
+        self.assertEqual(payload['diagnostic_code'], 'imap_login_failed')
+        self.assertEqual(payload['failed_stage'], 'login')
+        self.assertIn('login', payload['stage_timings_ms'])
+
+    async def test_folder_command_failure_is_distinct_from_login(self):
+        import imaplib
+        class Mailbox:
+            def login(self, *args): pass
+            def list(self): raise imaplib.IMAP4.error('secret folder detail')
+            def logout(self): pass
+        with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=Mailbox()):
+            result = await server.call_tool('list_folders', {'account': 'person@ukr.net'})
+        payload = json.loads(result[0].text)
+        self.assertEqual(payload['diagnostic_code'], 'imap_list_failed')
+        self.assertEqual(payload['failed_stage'], 'list')
         self.assertNotIn('secret', str(result))
 
     async def test_credential_store_failure_is_actionable_and_redacted(self):
@@ -76,6 +94,7 @@ class FolderToolTests(unittest.IsolatedAsyncioTestCase):
             result = await server.call_tool('list_folders', {'account': 'person@ukr.net'})
         self.assertIn('Secure IMAP connection failed', str(result))
         self.assertNotIn('secret', str(result))
+        self.assertEqual(json.loads(result[0].text)['diagnostic_code'], 'imap_connect_failed')
 
     async def test_missing_credentials_never_connects(self):
         with patch('ukrnet_mail.server.get_password', return_value=None), patch('ukrnet_mail.server.connect_imap') as connect:
