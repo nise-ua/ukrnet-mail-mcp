@@ -27,3 +27,6 @@ Work the frontier: tickets whose blockers are complete.
 | [19 — Reduce repeated message fetches](issues/19-reduce-repeated-message-fetches.md) | None |
 | [20 — Streamline draft workflows](issues/20-streamline-draft-workflow.md) | None |
 | [21 — Measure MCP call overhead](issues/21-measure-mcp-call-overhead.md) | None |
+| [22 — Report recent-mail scope accurately](issues/22-report-recent-mail-scope-accurately.md) | None |
+| [23 — Query the inbox directly](issues/23-query-the-inbox-directly.md) | None |
+| [24 — Streamline selected message reads](issues/24-streamline-selected-message-reads.md) | None |

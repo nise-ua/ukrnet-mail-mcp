@@ -23,3 +23,9 @@ To run the CI suite locally, create a virtual environment, install the project w
 Run `python scripts/measure_mcp_overhead.py` to compare in-process FastMCP calls with a fresh local stdio server using the same process-local draft operations. It reports the one-sample cold create, process startup, and seven warm inspect/update samples. It never reads credentials or connects to a mailbox.
 
 On macOS arm64 with Python 3.13 on 2026-11-28, warm in-process medians were 0.005ms for inspect and 0.006ms for update. Warm local stdio medians were 0.778ms and 0.783ms; process startup was 230.041ms and the first stdio create was 3.676ms. Connected host calls measured separately took 1.659–3.217 seconds. The comparison isolates the seconds-scale delay to the connected host/transport/scheduling path rather than the server handler or local stdio protocol. Absolute timings vary by machine and host.
+
+## Selected-message summaries
+
+Three independent connected `read_message` calls took 10.7 seconds when issued serially. For a small selection, a client may issue two reads concurrently, matching the server's two-operation process limit; three reads therefore take two waves instead of three. Do not start three at once: the third is rejected rather than queued, as covered by the controlled concurrency test. Actual elapsed time depends on the provider and client, so concurrency is a bounded scheduling improvement rather than a latency guarantee.
+
+Each `read_message` result deliberately retains full headers, attachment metadata, and bounded body content for workflows that need them. A summary caller should project only the requested sender, subject, date, and relevant body text into its answer. It should not repeat inline-image or attachment metadata unless the user asks for those details. The server instructions expose this workflow guidance while leaving the full result available for detailed reading.

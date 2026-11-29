@@ -52,6 +52,12 @@ Sending is unavailable by default. To expose the send tool, start the server wit
 
 `create_draft` returns the complete draft and its ID. To revise a draft you just created, pass that ID directly to `update_draft`; `list_drafts` and `inspect_draft` are for finding or reviewing drafts later, not required steps in create-to-edit.
 
+For a routine UKR.NET inbox check, call `check_recent_mail` with `mailbox: "Inbox"` directly when the account and folder are already known. Use `list_folders` only when you need to resolve a different folder name or when the direct query reports a folder-selection problem.
+
+When summarizing recent mail, describe the exact `interval` returned by `check_recent_mail`: it is an IMAP internal receipt-date calendar window with `since` inclusive and `before` exclusive, not a rolling number of hours and not the message's `Date` header. Results are returned in descending UID order; do not call that chronological order or assume the first message has the latest receipt time.
+
+For a summary of a small set of selected messages, clients can read at most two messages concurrently. Summaries should use only the requested sender, subject, date, and relevant body text; full headers and attachment metadata remain available for workflows that need them. See [PERFORMANCE.md](PERFORMANCE.md) for the comparison and concurrency limit.
+
 ## Development
 
 ```sh

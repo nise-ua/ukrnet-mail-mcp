@@ -30,6 +30,9 @@ class RecentMailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload['interval'], {'since': '2026-11-24', 'before': '2026-11-27'})
         self.assertEqual(payload['messages'][0]['reference']['uid'], 100)
         self.assertEqual(payload['messages'][0]['headers']['Subject'], ['Hello'])
+        self.assertEqual(payload['order'], 'descending UID; receipt-date order is not guaranteed')
+        self.assertIn('inclusive', payload['notice'])
+        self.assertIn('not guaranteed chronological', payload['notice'])
         self.assertIn('SINCE', box.search)
         self.assertIn('BEFORE', box.search)
         self.assertIn('BODY.PEEK', box.fetch[1])
@@ -130,3 +133,25 @@ class RecentMailTests(unittest.IsolatedAsyncioTestCase):
             result = json.loads((await server.call_tool('check_recent_mail', {'account': 'person@ukr.net', 'mailbox': 'INBOX', 'days': 3}))[0].text)
         self.assertEqual(result['interval'], {'since': '2026-11-24', 'before': '2026-11-27'})
         self.assertEqual(box.search[-4:], ('SINCE', '24-Nov-2026', 'BEFORE', '27-Nov-2026'))
+
+    async def test_explicit_date_window_near_utc_midnight_reports_exact_scope(self):
+        from datetime import datetime, timezone
+        class FixedClock(datetime):
+            @classmethod
+            def now(cls, tz=None): return cls(2026, 11, 28, 23, 59, tzinfo=timezone.utc)
+        class Mailbox:
+            capabilities = (b'ESEARCH',)
+            def login(self, *args): pass
+            def select(self, *args, **kwargs): return 'OK', [b'0']
+            def response(self, name): return name, [b'101' if name == 'UIDNEXT' else b'7' if name == 'UIDVALIDITY' else b'UID']
+            def uid(self, command, *args):
+                self.search = args
+                return 'OK', [None]
+            def logout(self): pass
+        box = Mailbox()
+        with patch('ukrnet_mail.server.get_password', return_value='secret'), patch('ukrnet_mail.server.connect_imap', return_value=box), patch('ukrnet_mail.recent.acquire_search_session', return_value=0), patch('ukrnet_mail.recent.datetime', FixedClock):
+            result = json.loads((await server.call_tool('check_recent_mail', {'account': 'person@ukr.net', 'mailbox': 'INBOX', 'since': '2026-11-27', 'before': '2026-11-29'}))[0].text)
+        self.assertEqual(result['interval'], {'since': '2026-11-27', 'before': '2026-11-29'})
+        self.assertEqual(result['scope'], 'IMAP internal receipt-date calendar dates: since inclusive, before exclusive')
+        self.assertEqual(result['order'], 'descending UID; receipt-date order is not guaranteed')
+        self.assertEqual(box.search[-4:], ('SINCE', '27-Nov-2026', 'BEFORE', '29-Nov-2026'))
