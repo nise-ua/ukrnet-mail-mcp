@@ -147,8 +147,12 @@ def register_conversation_tool(server, open_mailbox, error):
                         related.add(candidate); known.update(ids); changed = True
             return {'messages': [{'reference_account': account, 'mailbox': mailbox, 'uid': x, 'uidvalidity': current}
                                  for x in sorted(related)],
-                    'searched_scope': {'mailbox': mailbox, 'candidate_limit': limit, 'candidate_count': len(candidates)},
-                    'incomplete': len(candidates) >= limit, 'uncertain': any(not entries.get(x, (None,))[0] for x in related),
+                    'searched_scope': {'mailbox': mailbox, 'uid_start': first_uid, 'uid_end': last_uid,
+                                       'date_start': ((sent - timedelta(days=30)).date().isoformat() if sent else None),
+                                       'date_before': ((sent + timedelta(days=31)).date().isoformat() if sent else None),
+                                       'threading_evidence_limit': 10, 'candidate_limit': limit,
+                                       'candidate_count': len(candidates)},
+                    'incomplete': True, 'uncertain': any(not entries.get(x, (None,))[0] for x in related),
                     'missing_evidence': [x for x in candidates if x not in entries],
                     'notice': 'Subject and proximity never establish membership; only standard threading headers do.'}
         except Exception as exc: return error(exc)

@@ -1,6 +1,7 @@
 """Portable, bounded IMAP workflows built around exact mailbox references."""
 import hashlib
 import base64
+import json
 import mimetypes
 import os
 import re
@@ -207,14 +208,27 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
                 except Exception: pass
 
 
-def attachment_metadata(paths):
-    if not isinstance(paths, list) or len(paths) > MAX_ATTACHMENT_COUNT:
+def _attachment_registry():
+    raw = os.environ.get('UKRNET_ATTACHMENT_REFS_JSON', '{}')
+    if len(raw.encode()) > 16384: raise ValueError('Trusted attachment registry is too large.')
+    try: registry = json.loads(raw)
+    except json.JSONDecodeError: raise ValueError('Trusted attachment registry is invalid.') from None
+    if not isinstance(registry, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in registry.items()):
+        raise ValueError('Trusted attachment registry is invalid.')
+    return registry
+
+
+def attachment_metadata(refs):
+    if not isinstance(refs, list) or len(refs) > MAX_ATTACHMENT_COUNT:
         raise ValueError('Attachments must be a list of at most 10 opaque local file references.')
+    registry = _attachment_registry()
     result, total = [], 0
-    for opaque in paths:
-        if not isinstance(opaque, str) or not opaque or '\x00' in opaque:
+    for opaque in refs:
+        if not isinstance(opaque, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', opaque):
             raise ValueError('Invalid local file reference.')
-        path = Path(opaque)
+        resolved = registry.get(opaque)
+        if not resolved: raise ValueError('Local file reference is not authorized by trusted server configuration.')
+        path = Path(resolved)
         if path.is_symlink() or not path.is_file():
             raise ValueError('Attachments must be existing regular files, not symlinks.')
         stat, data = _bounded_file(path, MAX_ATTACHMENT_BYTES - total)
@@ -222,7 +236,7 @@ def attachment_metadata(paths):
         name = path.name
         if not name or any(ord(c) < 32 for c in name): raise ValueError('Attachment filename is unsafe.')
         digest = hashlib.sha256(data).hexdigest()
-        result.append({'local_ref': str(path.resolve()), 'name': name,
+        result.append({'opaque_ref': opaque, 'local_ref': str(path.resolve()), 'name': name,
                        'media_type': mimetypes.guess_type(name)[0] or 'application/octet-stream',
                        'size': stat.st_size, 'sha256': digest, 'mtime_ns': stat.st_mtime_ns})
     return result

@@ -82,6 +82,7 @@ If your folders appear, setup is complete.
 - Local drafts exist only in the running plugin process. Server-backed draft tools explicitly synchronize through UKR.NET's advertised Drafts folder.
 - Mailbox mutations act only on exact account/mailbox/UID/UIDVALIDITY references and are advertised to the host as destructive actions requiring confirmation.
 - Local attachment bytes stay in the trusted local process; tool results and approval prompts expose bounded metadata and SHA-256 digests, not file contents.
+- Attachment tools accept only opaque handles from the launcher's trusted `UKRNET_ATTACHMENT_REFS_JSON` mapping (for example `{"quarterly_report":"/Users/me/Documents/report.pdf"}`); filesystem paths are never accepted from tool callers.
 - Sending is disabled by default and is not advertised as a marketplace capability.
 
 For suspected security issues, use [private vulnerability reporting](https://github.com/nise-ua/ukrnet-mail-mcp/security/advisories/new). Do not include passwords or real mailbox contents in a report.

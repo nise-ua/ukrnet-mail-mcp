@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mcp.server.fastmcp import FastMCP
 from ukrnet_mail.drafts import register_draft_tools
@@ -28,7 +29,10 @@ class Mailbox:
 class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.server = FastMCP('workflow tests'); self.mailbox = Mailbox()
-        register_workflow_tools(self.server, lambda a, m, readonly=True: (self.mailbox, 42),
+        self.readonly_modes = []
+        def open_mailbox(a, m, readonly=True):
+            self.readonly_modes.append(readonly); return self.mailbox, 42
+        register_workflow_tools(self.server, open_mailbox,
                                 lambda exc: {'error': 'redacted'},
                                 lambda a, role: 'Trash' if role == 'trash' else {'Inbox', 'Trash'} if role == 'identifiers' else None)
 
@@ -67,6 +71,21 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         unknown = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
                                   uids=[7], destination='GuessedArchive')
         self.assertIn('error', unknown)
+        self.assertIn(False, self.readonly_modes)
+
+    async def test_partial_store_or_concurrent_flag_mismatch_is_reported_per_uid(self):
+        calls = []
+        def failing(command, *args):
+            calls.append((command, *args))
+            if command == 'STORE': return ('NO', [b'unsupported']) if args[0] == '7' else ('OK', [b''])
+            if command == 'FETCH': return 'OK', [(f'1 (UID {args[0]} FLAGS ())'.encode(), b'')]
+            raise AssertionError(command)
+        self.mailbox.uid = failing
+        result = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                 uids=[7, 8], read=True)
+        self.assertFalse(result['outcomes'][0]['ok'])
+        self.assertFalse(result['outcomes'][1]['ok'])
+        self.assertIn('SEEN', result['outcomes'][1]['failure'])
 
 
 class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
@@ -74,8 +93,9 @@ class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
         server = FastMCP('attachments'); store = register_draft_tools(server)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'звіт.txt'; path.write_text('hello')
-            result = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net', 'fields': {
-                'to': ['a@example.com'], 'attachment_refs': [str(path)]}}))[0].text)
+            with patch.dict('os.environ', {'UKRNET_ATTACHMENT_REFS_JSON': json.dumps({'report': str(path)})}):
+                result = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net', 'fields': {
+                    'to': ['a@example.com'], 'attachment_refs': ['report']}}))[0].text)
             self.assertEqual(result['attachments'][0]['name'], 'звіт.txt')
             self.assertNotIn('local_ref', result['attachments'][0])
             snapshot, _ = store.snapshot_for_send('me@ukr.net', result['id'])
@@ -84,9 +104,22 @@ class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
             path.write_text('changed')
             with self.assertRaises(ValueError): prepare_message(snapshot)
             symlink = Path(directory) / 'link.txt'; symlink.symlink_to(path)
-            rejected = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net',
-                'fields': {'attachment_refs': [str(symlink)]}}))[0].text)
+            with patch.dict('os.environ', {'UKRNET_ATTACHMENT_REFS_JSON': json.dumps({'link': str(symlink)})}):
+                rejected = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net',
+                    'fields': {'attachment_refs': ['link']}}))[0].text)
             self.assertIn('error', rejected)
+
+    async def test_raw_paths_and_oversize_authorized_files_are_rejected(self):
+        server = FastMCP('attachment auth'); register_draft_tools(server)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'large.bin'; path.write_bytes(b'0' * (20 * 1024 * 1024 + 1))
+            raw = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net',
+                'fields': {'attachment_refs': [str(path)]}}))[0].text)
+            self.assertIn('error', raw)
+            with patch.dict('os.environ', {'UKRNET_ATTACHMENT_REFS_JSON': json.dumps({'large': str(path)})}):
+                large = json.loads((await server.call_tool('create_draft', {'account': 'me@ukr.net',
+                    'fields': {'attachment_refs': ['large']}}))[0].text)
+            self.assertIn('20 MiB', large['error'])
 
     async def test_forward_never_returns_original_bytes(self):
         server = FastMCP('forward'); store = register_draft_tools(server)
