@@ -5,5 +5,20 @@
   "description": "Access UKR.NET mail from a local MCP server",
   "author": {
     "name": "Nick Sergeenkov"
+  },
+  "repository": "https://github.com/nise-ua/ukrnet-mail-mcp",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "UKR.NET Mail",
+        "shortDescription": "Read UKR.NET mail locally",
+        "longDescription": "Experimental local UKR.NET mail integration. Search folders, read selected messages and supported text attachments, inspect conversations, and prepare process-local drafts. Requires macOS Keychain, Python 3.10 or later, uv, network access, and a UKR.NET application password. First launch downloads dependencies. The local server connects directly to UKR.NET; selected mail can enter the assistant's context and is subject to the client provider's policies. Drafts are not synchronized or persistent. Sending is disabled by default. Installation has not yet been validated through the final marketplace channel.",
+        "developerName": "Nick Sergeenkov",
+        "category": "Productivity",
+        "capabilities": ["Search and read mail", "Prepare local drafts"],
+        "websiteURL": "https://github.com/nise-ua/ukrnet-mail-mcp"
+      }
+    }
   }
 }

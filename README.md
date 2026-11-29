@@ -1,6 +1,6 @@
 # UKR.NET Mail MCP (early development)
 
-This early-development local MCP server can list folders, search and read selected messages, and create local drafts. Sending is disabled by default. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Provider behavior and client installations have not yet been validated with a real account. This is not a released plugin or a public directory listing.
+This early-development local MCP server can list folders, search and read selected messages, and create local drafts. Sending is disabled by default. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Some provider behavior has been verified with a dedicated account; final marketplace installation and other client checks remain incomplete. This is not a released plugin or a public directory listing.
 
 ## Install via marketplace
 
