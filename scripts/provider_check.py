@@ -18,7 +18,17 @@ from ukrnet_mail.credentials import get_password
 ACCOUNT = re.compile(r'^[a-z0-9][a-z0-9._+-]*@ukr\.net$')
 
 
-def run(account, password, send_self=False, confirm=None):
+def _message_count(imap, mailbox, message_id):
+    status, _ = imap.select(mailbox, readonly=True)
+    if status != 'OK':
+        raise RuntimeError(f'Could not open {mailbox}')
+    status, data = imap.uid('SEARCH', None, 'HEADER', 'Message-ID', message_id)
+    if status != 'OK' or not data:
+        raise RuntimeError(f'Could not search {mailbox}')
+    return len(data[0].split())
+
+
+def run(account, password, send_self=False, confirm=None, *, verify_sent=False, sent_mailbox=None):
     """Check verified TLS/authentication; optionally send exactly one message to self."""
     if not ACCOUNT.fullmatch(account):
         raise ValueError('Enter the dedicated lowercase UKR.NET account address.')
@@ -58,13 +68,35 @@ def run(account, password, send_self=False, confirm=None):
             print('SMTP reported recipient refusal; do not automatically retry.')
         else:
             print('SMTP accepted one self-addressed message; acceptance is not delivery.')
-        print('Manually verify Unicode and count matching messages in Inbox and Sent; do not append a copy.')
+        if not verify_sent:
+            print('Verification: skipped; use --verify-sent with the provider Sent mailbox name.')
+            return None
+    if not sent_mailbox:
+        raise ValueError('Sent mailbox name is required for verification.')
+    verifier = imaplib.IMAP4_SSL('imap.ukr.net', 993, ssl_context=context, timeout=30)
+    try:
+        verifier.login(account, password)
+        inbox_matches = _message_count(verifier, 'INBOX', message['Message-ID'])
+        sent_matches = _message_count(verifier, sent_mailbox, message['Message-ID'])
+    finally:
+        try: verifier.logout()
+        except Exception: pass
+    if inbox_matches != 1:
+        raise RuntimeError(f'Inbox contains {inbox_matches} matching messages; expected exactly one')
+    if sent_matches > 1:
+        raise RuntimeError(f'Sent mailbox contains {sent_matches} matching messages; expected at most one')
+    print(f'Inbox contains one matching message; Sent contains {sent_matches}; no IMAP append was performed.')
+    return {'inbox_matches': inbox_matches, 'sent_matches': sent_matches}
 
 
 def main():
     parser = argparse.ArgumentParser(description='Opt-in provider check for a dedicated UKR.NET account.')
     parser.add_argument('--send-self', action='store_true', help='allow one explicitly confirmed message addressed only to the same account')
+    parser.add_argument('--verify-sent', action='store_true', help='after self-send, count matching copies in Inbox and Sent and reject duplicates')
+    parser.add_argument('--sent-mailbox', help='exact provider mailbox name used for sent messages')
     args = parser.parse_args()
+    if args.verify_sent and (not args.send_self or not args.sent_mailbox):
+        parser.error('--verify-sent requires --send-self and --sent-mailbox')
     if not sys.stdin.isatty():
         print('Run this check interactively in a local terminal.', file=sys.stderr)
         return 2
@@ -82,7 +114,10 @@ def main():
             print('Self-send cancelled.', file=sys.stderr)
             return 2
     try:
-        run(account, get_password(account), args.send_self, confirm)
+        run(
+            account, get_password(account), args.send_self, confirm,
+            verify_sent=args.verify_sent, sent_mailbox=args.sent_mailbox,
+        )
     except Exception:
         # Provider exception strings can include credentials or mailbox contents.
         print('Provider check failed or outcome was ambiguous. Check access, network, certificates and application password; do not automatically retry a send.', file=sys.stderr)
