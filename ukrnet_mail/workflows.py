@@ -80,7 +80,7 @@ def _validate_refs(account, mailbox, uidvalidity, uids):
 
 
 def register_workflow_tools(server, open_mailbox, error, folder_resolver):
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @bounded_mail_operation
     def search_mail(account: str, mailbox: str, criteria: dict, start_uid: int = 1, limit: int = 20) -> dict:
         """Search with typed portable criteria. Read-only; raw IMAP/Gmail syntax is never accepted."""

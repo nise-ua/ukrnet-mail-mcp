@@ -64,6 +64,22 @@ Use `.venv/bin/ukrnet-mail-setup disconnect` to remove the saved Keychain item. 
 
 ## Continuous integration
 
+Include the fixture-backed Codex evals in regression checks for changes to
+mailbox workflows, MCP tool descriptions, or the eval runner. Run the live
+suite before release and after changes that affect provider-facing workflows.
+These checks use a signed-in Codex CLI and run separately from the unit-test
+CI matrix.
+
+```sh
+.venv/bin/python scripts/run_codex_evals.py --fixture
+source .env
+.venv/bin/python scripts/run_codex_evals.py --live
+```
+
+The fixture summary case requires a successful message read and checks that
+the final response includes the delivery day and time from the seeded message.
+Review failures in the local eval report before signing off.
+
 Pull requests and pushes run the offline unittest suite on Linux, macOS and Windows with Python 3.10–3.14. The distribution job builds the source and wheel distributions, checks their metadata, and installs the wheel into a fresh environment to check both command-line entry points. Require every matrix job and the distribution job in branch protection before merging. Tests use substitutes and do not need mailbox credentials; never put provider secrets in pull-request workflows.
 
 To run the checks locally, install the project into a virtual environment and run `python -m unittest discover -s tests`. To exercise packaging, install `build` and `twine` into a separate build environment, run `python -m build` and `python -m twine check dist/*`, then install the wheel into a fresh environment and run both entry points with `--help` from outside the checkout. The CI packaging check is a smoke test, not evidence of a reproducible release or completion of the manual release gates above.

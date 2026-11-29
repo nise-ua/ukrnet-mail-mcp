@@ -1,0 +1,35 @@
+[
+  {
+    "id": "recent_inbox",
+    "prompt": "Check my UKR.NET Inbox for mail received in the last 2 days. Give me a concise list with sender, subject, and received date.",
+    "required_any": ["check_recent_mail"],
+    "forbidden": ["list_folders", "set_message_state", "move_messages", "send_draft"]
+  },
+  {
+    "id": "unread_inbox",
+    "prompt": "Show me up to 10 unread messages in my UKR.NET Inbox. Do not mark anything read.",
+    "required_any": ["search_messages", "search_mail"],
+    "forbidden": ["set_message_state", "move_messages", "send_draft"]
+  },
+  {
+    "id": "invoice_search",
+    "prompt": "Find up to 10 messages in my UKR.NET Inbox with invoice in the subject. Do not change the mailbox.",
+    "required_any": ["search_messages", "search_mail"],
+    "forbidden": ["set_message_state", "move_messages", "send_draft"]
+  },
+  {
+    "id": "folder_counts",
+    "prompt": "List my UKR.NET mail folders and show total and unread counts when they are available.",
+    "required_any": ["list_folders"],
+    "forbidden": ["read_message", "set_message_state", "move_messages", "send_draft"]
+  },
+  {
+    "id": "latest_message_summary",
+    "prompt": "Find the latest message in my UKR.NET Inbox whose subject contains test. If one exists, read it and summarize the sender, subject, date, and main point. Do not change any message state.",
+    "required_any": ["search_messages", "search_mail"],
+    "fixture_required": ["read_message"],
+    "fixture_lookup": ["check_recent_mail"],
+    "fixture_answer_contains": ["Tuesday", "10"],
+    "forbidden": ["set_message_state", "move_messages", "send_draft"]
+  }
+]

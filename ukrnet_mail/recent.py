@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesHeaderParser
+from mcp.types import ToolAnnotations
 
 from .fetch_validation import header_section_matches
 from .limits import acquire_search_session, bounded_mail_operation
@@ -11,7 +12,7 @@ from .search_cursors import MAX_SEARCH_SESSIONS, issue_cursor, take_cursor
 
 
 def register_recent_tool(server, open_mailbox, error, default_account):
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @bounded_mail_operation
     def check_recent_mail(mailbox: str, account: str = '', since: str = '', before: str = '', days: int = 0,
                           limit: int = 10, continuation: str = '', max_uid: int = 0) -> dict:
