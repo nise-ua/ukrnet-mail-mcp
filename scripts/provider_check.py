@@ -68,7 +68,9 @@ def main():
     if not sys.stdin.isatty():
         print('Run this check interactively in a local terminal.', file=sys.stderr)
         return 2
-    account = input('Dedicated lowercase UKR.NET address: ').strip()
+    account = os.environ.get('UKRNET_TEST_ACCOUNT', '').strip()
+    if not account:
+        account = input('Dedicated lowercase UKR.NET address: ').strip()
     if not ACCOUNT.fullmatch(account):
         print('Invalid dedicated account address.', file=sys.stderr)
         return 2

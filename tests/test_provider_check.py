@@ -86,3 +86,10 @@ class ProviderCheckTests(unittest.TestCase):
             self.assertEqual(provider.main(), 1)
         self.assertNotIn('secret', stderr.getvalue())
         self.assertNotIn('private message content', stderr.getvalue())
+
+    def test_main_uses_test_account_environment_variable(self):
+        with patch.dict(os.environ, {'UKRNET_TEST_ACCOUNT': 'person@ukr.net'}), patch.object(provider.sys, 'argv', ['provider_check.py']), patch.object(provider.sys.stdin, 'isatty', return_value=True), patch('builtins.input') as prompt, patch.object(provider, 'get_password', return_value='secret') as password, patch.object(provider, 'run') as run:
+            self.assertEqual(provider.main(), 0)
+        prompt.assert_not_called()
+        password.assert_called_once_with('person@ukr.net')
+        run.assert_called_once_with('person@ukr.net', 'secret', False, None)
