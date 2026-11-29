@@ -50,3 +50,10 @@ jobs:
           /tmp/ukrnet-source-test/bin/pip install "$GITHUB_WORKSPACE"/dist/*.tar.gz
           /tmp/ukrnet-source-test/bin/ukrnet-mail --help
           /tmp/ukrnet-source-test/bin/ukrnet-mail-setup --help
+      - name: Run the test suite against the installed wheel
+        run: |
+          rm -rf /tmp/ukrnet-wheel-tests
+          mkdir -p /tmp/ukrnet-wheel-tests
+          cp -R tests scripts evals /tmp/ukrnet-wheel-tests/
+          cd /tmp/ukrnet-wheel-tests
+          /tmp/ukrnet-package-test/bin/python -m unittest discover -s tests

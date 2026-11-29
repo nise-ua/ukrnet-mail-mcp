@@ -1,6 +1,6 @@
 # Provider validation and release preparation
 
-**Status: v0.1.1 is published; v0.1.2 is a release candidate.** The approved GitHub workflow must test and build the exact v0.1.2 tagged commit before publication. Provider access and the claimed macOS Codex marketplace path have been verified. Do not claim Claude, Cursor, another platform, or a public vendor-directory listing. Sending through the MCP server is off by default and available only as an explicit opt-in for clients that collect approval in chat.
+**Status: v0.2.0 is published.** The approved GitHub workflow must test and build the exact v0.2.0 tagged commit before publication. Provider access and the claimed macOS Codex marketplace path have been verified. Do not claim Claude, Cursor, another platform, or a public vendor-directory listing. Sending through the MCP server is off by default and available only as an explicit opt-in for clients that collect approval in chat.
 
 ## Optional provider checks
 
@@ -84,12 +84,12 @@ Pull requests and pushes run the offline unittest suite on Linux, macOS and Wind
 
 To run the checks locally, install the project into a virtual environment and run `python -m unittest discover -s tests`. To exercise packaging, install `build` and `twine` into a separate build environment, run `python -m build` and `python -m twine check dist/*`, then install the wheel into a fresh environment and run both entry points with `--help` from outside the checkout. The CI packaging check is a smoke test, not evidence of a reproducible release or completion of the manual release gates above.
 
-The authoritative package version is `project.version` in `pyproject.toml`. Choose a new version using semantic versioning and review it with the release notes. See [CI and release automation](RELEASE-AUTOMATION.md) for the controlled workflow, required repository settings, approval and recovery. Retain the manual gates above; automation does not establish release readiness.
+The authoritative package version is `project.version` in `pyproject.toml`. `plugin.json` must use the same version and `.claude-plugin/marketplace.json` must point its `ukrnet-mail` entry at the matching tag. Choose a new version using semantic versioning and review it with the release notes. See [CI and release automation](RELEASE-AUTOMATION.md) for the controlled workflow, required repository settings, approval and recovery. Retain the manual gates above; automation does not establish release readiness.
 
-After building both distributions in a clean directory, validate the stable version, tag, release notes heading and embedded package metadata with Python 3.11 or newer:
+After building both distributions in a clean directory, validate the stable version, tag, release notes heading, embedded package metadata, plugin version and marketplace ref with Python 3.11 or newer:
 
 ```sh
-python scripts/check_release.py --tag v0.1.0 --notes release-notes.md > SHA256SUMS
+python scripts/check_release.py --tag v0.1.0 --notes release-notes.md --sums SHA256SUMS
 ```
 
-Replace the example tag with the proposed version. The notes must include a line such as `# v0.1.0`. The command requires exactly the matching wheel and source archive in `dist/` and emits their SHA-256 checksums. A passing check does not verify the git tag, release uniqueness, artifact reproducibility or the manual readiness gates, and it does not publish anything. Verify those separately before any release.
+Replace the example tag with the proposed version. The notes must include a line such as `# v0.1.0`. The command requires exactly the matching wheel and source archive in `dist/`, reads `plugin.json` and `.claude-plugin/marketplace.json` by default, and writes their SHA-256 checksums to `SHA256SUMS`. A passing check does not verify the git tag, release uniqueness, artifact reproducibility or the manual readiness gates, and it does not publish anything. Verify those separately before any release.
