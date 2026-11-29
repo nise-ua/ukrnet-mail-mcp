@@ -81,3 +81,38 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['incomplete'])
         self.assertEqual(result['searched_scope']['uid_start'], 1)
         self.assertEqual(result['searched_scope']['threading_evidence_limit'], 10)
+
+    async def test_discovery_rejects_oversized_search_response(self):
+        seed = (b'1 (UID 10 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {40}',
+                b'Message-ID: <seed@example.org>\r\n\r\n')
+        class Oversized:
+            def uid(self, command, *args):
+                if command == 'FETCH': return 'OK', [seed, b')']
+                return 'OK', [b' '.join(str(x).encode() for x in range(1, 502))]
+            def logout(self): pass
+        server = FastMCP('oversized discovery')
+        register_conversation_tool(server, lambda a, m: (Oversized(), 42), lambda exc: {'error': 'redacted'})
+        result = json.loads((await server.call_tool('discover_conversation', {'account': 'me@ukr.net',
+            'reference_account': 'me@ukr.net', 'mailbox': 'INBOX', 'uid': 10, 'uidvalidity': 42}))[0].text)
+        self.assertIn('safety limit', result['error'])
+
+    async def test_discovery_reports_duplicate_ids_and_missing_candidates_without_following_cycles(self):
+        seed = (b'1 (UID 10 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {40}',
+                b'Message-ID: <seed@example.org>\r\n\r\n')
+        duplicate_a = (b'2 (UID 11 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {80}',
+                       b'Message-ID: <dup@example.org>\r\nReferences: <cycle@example.org>\r\n\r\n')
+        duplicate_b = (b'3 (UID 12 BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT DATE)]<0> {80}',
+                       b'Message-ID: <dup@example.org>\r\nReferences: <dup@example.org>\r\n\r\n')
+        class Ambiguous:
+            def uid(self, command, *args):
+                if command == 'FETCH' and args[0] == '10': return 'OK', [seed, b')']
+                if command == 'SEARCH': return 'OK', [b'11 12 13'] if any(str(x).startswith('1:') for x in args) else [b'']
+                return 'OK', [seed, b')', duplicate_a, b')', duplicate_b, b')']
+            def logout(self): pass
+        server = FastMCP('ambiguous discovery')
+        register_conversation_tool(server, lambda a, m: (Ambiguous(), 42), lambda exc: {'error': 'redacted'})
+        result = json.loads((await server.call_tool('discover_conversation', {'account': 'me@ukr.net',
+            'reference_account': 'me@ukr.net', 'mailbox': 'INBOX', 'uid': 10, 'uidvalidity': 42}))[0].text)
+        self.assertEqual([x['uid'] for x in result['messages']], [10])
+        self.assertIn('duplicate_message_ids', result['missing_evidence'])
+        self.assertIn(13, result['missing_evidence'])

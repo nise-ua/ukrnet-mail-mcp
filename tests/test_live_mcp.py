@@ -92,6 +92,7 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
 
             folders = await call('list_folders', {})
             self.assertTrue(any('INBOX' in folder['identifier'].upper() for folder in folders['folders']))
+            sent_folder = next(folder['identifier'] for folder in folders['folders'] if folder['role'] == 'sent')
             reference = None
             # Delivery can be asynchronous; only search is retried, never the send.
             for attempt in range(6):
@@ -157,6 +158,22 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('error', deleted.structuredContent or json.loads(deleted.content[0].text))
             stale = await session.call_tool('read_message', {**args, 'uidvalidity': reference['uidvalidity'] + 1})
             self.assertIn('stale', (stale.structuredContent or json.loads(stale.content[0].text)).get('error', '').lower())
+            filed = await call('move_messages', {'account': account, 'mailbox': 'INBOX',
+                'uidvalidity': reference['uidvalidity'], 'uids': [reference['uid']], 'destination': sent_folder})
+            self.assertTrue(filed['outcomes'][0]['ok'])
+            filed_ref = None
+            for attempt in range(4):
+                destination = await call('search_mail', {'account': account, 'mailbox': sent_folder,
+                    'criteria': {'subject': token}, 'limit': 5})
+                if destination['messages']:
+                    filed_ref = destination['messages'][0]
+                    break
+                if attempt < 3: await asyncio.sleep(2)
+            self.assertIsNotNone(filed_ref, 'Moved Inbox fixture did not become visible in the explicit folder')
+            trashed = await call('move_messages', {'account': account, 'mailbox': sent_folder,
+                'uidvalidity': filed_ref['uidvalidity'], 'uids': [filed_ref['uid']], 'trash': True})
+            self.assertTrue(trashed['outcomes'][0]['ok'])
+            fixture_file.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

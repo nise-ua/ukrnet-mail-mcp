@@ -138,10 +138,15 @@ def register_conversation_tool(server, open_mailbox, error):
                 ids = _ID.findall(' '.join(str(x) for x in hdr.get_all('Message-ID', [])))
                 parents = _ID.findall(' '.join(str(x) for n in ('References', 'In-Reply-To') for x in hdr.get_all(n, [])))
                 entries[int(match.group(1))] = (ids[0] if len(ids) == 1 else None, parents)
-            known = set(evidence); related = {uid}; changed = True
+            id_counts = {}
+            for mid, _ in entries.values():
+                if mid: id_counts[mid] = id_counts.get(mid, 0) + 1
+            duplicate_ids = {mid for mid, count in id_counts.items() if count > 1}
+            known = set(evidence) - duplicate_ids; related = {uid}; changed = True
             while changed:
                 changed = False
                 for candidate, (mid, parents) in entries.items():
+                    if mid in duplicate_ids: mid = None
                     ids = set(parents + ([mid] if mid else []))
                     if candidate not in related and ids & known:
                         related.add(candidate); known.update(ids); changed = True
@@ -153,7 +158,8 @@ def register_conversation_tool(server, open_mailbox, error):
                                        'threading_evidence_limit': 10, 'candidate_limit': limit,
                                        'candidate_count': len(candidates)},
                     'incomplete': True, 'uncertain': any(not entries.get(x, (None,))[0] for x in related),
-                    'missing_evidence': [x for x in candidates if x not in entries],
+                    'missing_evidence': ([x for x in candidates if x not in entries]
+                                         + (['duplicate_message_ids'] if duplicate_ids else [])),
                     'notice': 'Subject and proximity never establish membership; only standard threading headers do.'}
         except Exception as exc: return error(exc)
         finally:
