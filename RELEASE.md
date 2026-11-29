@@ -1,6 +1,6 @@
 # Provider validation and release preparation
 
-**Status: no release is ready.** No real UKR.NET provider test, clean client matrix, supported marketplace distribution, dependency lock with hashes, or release build has been verified. Do not advertise the package as released, claim a supported client or publish a marketplace entry until these checks pass. Sending through the MCP server is off by default and available as a development opt-in for clients that collect approval in chat.
+**Status: no release is ready.** Real UKR.NET provider tests, a clean client matrix, supported marketplace distribution and a reproducible release build have not been verified. Do not advertise the package as released, claim a supported client or publish a marketplace entry until these checks pass. Sending through the MCP server is off by default and available as a development opt-in for clients that collect approval in chat.
 
 ## Optional provider checks
 
@@ -37,13 +37,17 @@ These manual checks are still required and are not automated by the checker:
 
 Record the test date, OS, Python and client versions, configuration, results, and any provider behavior without recording passwords, mailbox content, message IDs, or other personal data. Never add provider credentials or raw messages to the repository.
 
+**Evidence, 2026-11-28:** On macOS arm64 with Python 3.13 and a dedicated account, certificate-verified IMAP and SMTP authentication passed. SMTP accepted one Unicode message sent to the same account, and a read-only IMAP inspection found one matching Unicode message in Inbox and none in the detected Sent folder. This limited observation does not prove general Sent behavior or justify appending a copy. The provider rejected a self-addressed submission with an invalid alternate sender with SMTP status 554. After the user revoked the dedicated app password, IMAP authentication was rejected. The opt-in live MCP suite passed using its existing self-addressed fixture. Complete client approval and distribution-channel checks remain outstanding.
+
+Two trial builds with setuptools 80.9.0 and the same `SOURCE_DATE_EPOCH` produced identical wheel hashes but different source-distribution hashes because archive metadata included build-time timestamps. After switching to pinned `uv_build` 0.11.7, two trial builds produced identical hashes for both artifacts. These were builds from a working tree, not independent clean checkouts; both distributions must still be rebuilt and verified from a clean release commit.
+
 ## Release readiness
 
 1. Resolve all open release and security tickets, including a safe approval mechanism and the provider and client tests above. Explicitly disclose remaining unsupported features and runtimes.
-2. Review all direct and transitive dependencies, their licenses and advisories. Direct dependencies in `pyproject.toml` are pinned, but transitive dependencies and build tools are not locked. Generate and review a complete, hash-pinned lock for each supported runtime and platform before release. Do not claim a reproducible dependency install until that is done.
+2. Review all direct and transitive dependencies, their licenses and advisories. `uv.lock` records resolved runtime dependencies and artifact hashes across Python versions and platforms. On 2026-11-28, an export was checked with `pip-audit`: after upgrading MCP to 1.30.0, it reported no known vulnerabilities. This is not a license review or proof for every platform. The build backend is pinned in `pyproject.toml` but its artifact is not recorded in `uv.lock`; complete the dependency and build-tool review and validate the lock on every supported runtime and platform before release.
 3. From a clean checkout of a specific commit, create a clean build environment using reviewed, locked build tools and dependencies. Run the complete automated suite, build artifacts twice under documented equivalent environments, and compare artifact hashes; investigate differences. Verify a clean installation and an MCP stdio connection from the built artifact on each claimed platform and client. Preserve build commands, Python version, dependency hashes and artifact checksums alongside release notes.
-4. Establish a real security contact and private vulnerability-reporting channel before publishing. Document where to send reports, expected acknowledgement, how to disclose responsibly, and how fixes will be coordinated. Do not publish a placeholder contact as if monitored.
-5. Create a versioned tag and release only after the maintainer confirms the repository, publisher identity, version, license, release notes, checksums, disclosure contact, and review evidence. Publish only approved artifacts from that exact commit. The repository and marketplace are not yet published; no public-directory listing is implied.
+4. Private vulnerability reporting is enabled on the GitHub repository; [SECURITY.md](SECURITY.md) describes the reporting and disclosure process. Confirm the maintainer can receive and monitor reports before release.
+5. Create a versioned tag and release only after the maintainer confirms the repository, publisher identity, version, license, release notes, checksums, disclosure contact, and review evidence. Publish only approved artifacts from that exact commit. The repository is public, but the marketplace is not yet published; no public-directory listing is implied.
 6. For an update, review the release notes, version, source and hashes, back up any needed local setup, and reinstall the chosen version in a fresh environment; restart the client and re-run its connection check. The project currently has no automatic update channel.
 
 ## Uninstall and credential revocation

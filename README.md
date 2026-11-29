@@ -4,7 +4,7 @@ This early-development local MCP server can list folders, search and read select
 
 ## Install via marketplace
 
-**Marketplace installation is not available yet.** This project does not currently have a published marketplace, plugin package, or directory listing. To try it now, follow [Local setup](#local-setup) and [Connect an MCP client](#connect-an-mcp-client).
+**Marketplace installation is not available yet.** An experimental package and catalog are being prepared, but no versioned marketplace release or directory listing is live. To try the server now, follow [Local setup](#local-setup) and [Connect an MCP client](#connect-an-mcp-client).
 
 Once a validated Codex marketplace and plugin package are published, installation is expected to involve:
 

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ukrnet-mail",
+  "version": "0.1.0",
+  "description": "Access UKR.NET mail from a local MCP server",
+  "author": {
+    "name": "Nick Sergeenkov"
+  }
+}
