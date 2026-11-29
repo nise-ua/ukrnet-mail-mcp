@@ -49,3 +49,11 @@ Record the test date, OS, Python and client versions, configuration, results, an
 ## Uninstall and credential revocation
 
 Use `.venv/bin/ukrnet-mail-setup disconnect` to remove the saved Keychain item. Separately revoke the app password in UKR.NET; deleting the local item does not revoke provider access. Remove the client MCP configuration, the virtual environment, and the checkout when no longer needed. Removing the server or Keychain item cannot recall email content already sent to a model provider or held in client history.
+
+## Continuous integration
+
+Pull requests and pushes run the offline unittest suite on Linux, macOS and Windows with Python 3.10–3.14. The distribution job builds the source and wheel distributions, checks their metadata, and installs the wheel into a fresh environment to check both command-line entry points. Require every matrix job and the distribution job in branch protection before merging. Tests use substitutes and do not need mailbox credentials; never put provider secrets in pull-request workflows.
+
+To run the checks locally, install the project into a virtual environment and run `python -m unittest discover -s tests`. To exercise packaging, install `build` and `twine` into a separate build environment, run `python -m build` and `python -m twine check dist/*`, then install the wheel into a fresh environment and run both entry points with `--help` from outside the checkout. The CI packaging check is a smoke test, not evidence of a reproducible release or completion of the manual release gates above.
+
+The authoritative package version is `project.version` in `pyproject.toml`. Choose a new version using semantic versioning and review it with the release notes. Automated release publication is not yet configured; retain the manual gates above, and do not publish from an unreviewed tag. Repository branch protection and the complete release workflow require maintainer configuration and validation.
