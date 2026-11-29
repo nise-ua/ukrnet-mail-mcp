@@ -1,6 +1,6 @@
 # Provider validation and release preparation
 
-**Status: v0.1.0 is published; v0.1.1 is a release candidate.** Provider access and the claimed macOS Codex marketplace path have been verified. The approved GitHub workflow must still test and build the exact v0.1.1 tagged commit before publication. Do not claim Claude, Cursor, another platform, or a public vendor-directory listing. Sending through the MCP server is off by default and available only as an explicit opt-in for clients that collect approval in chat.
+**Status: v0.1.1 is published; v0.1.2 is a release candidate.** The approved GitHub workflow must test and build the exact v0.1.2 tagged commit before publication. Provider access and the claimed macOS Codex marketplace path have been verified. Do not claim Claude, Cursor, another platform, or a public vendor-directory listing. Sending through the MCP server is off by default and available only as an explicit opt-in for clients that collect approval in chat.
 
 ## Optional provider checks
 
