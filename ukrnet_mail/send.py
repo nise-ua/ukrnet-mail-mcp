@@ -32,6 +32,8 @@ def review_text(snapshot):
     attachments = ', '.join(f"{x['name']} ({x['media_type']}, {x['size']} bytes, sha256 {x['sha256']})" for x in snapshot.get('attachments', [])) or 'None'
     lines.extend([f'Attachments: {attachments}', '', 'Body:',
                   _visible(snapshot['body'])])
+    for item in snapshot.get('attachments', []):
+        if item.get('privacy_warning'): lines.append('Warning: ' + _visible(item['privacy_warning']))
     return '\n'.join(lines)
 
 

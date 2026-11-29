@@ -18,7 +18,10 @@ class Mailbox:
         if command == 'FETCH': return 'OK', [(f'1 (UID {args[0]} FLAGS (\\Seen \\Flagged))'.encode(), b'')]
         if command == 'MOVE': return 'OK', [b'42 7 99']
         raise AssertionError(command)
-    def response(self, name): return ('COPYUID', [b'42 7 99']) if name == 'COPYUID' else (None, None)
+    def response(self, name):
+        if name == 'COPYUID': return 'COPYUID', [b'42 7 99']
+        if name == 'UIDNEXT': return 'UIDNEXT', [b'10']
+        return None, None
     def logout(self): pass
 
 
@@ -49,7 +52,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                                  criteria={'subject': 'Привіт', 'seen': False}, limit=2)
         self.assertEqual([x['uid'] for x in result['messages']], [2, 7])
         self.assertTrue(result['incomplete']); self.assertEqual(result['resume_from_uid'], 8)
-        self.assertIn(('SEARCH', 'CHARSET', 'UTF-8', 'UID', '1:*', 'SUBJECT', '"Привіт"'.encode(), 'UNSEEN'), self.mailbox.calls)
+        self.assertIn(('SEARCH', 'CHARSET', 'UTF-8', 'UID', '1:9', 'SUBJECT', '"Привіт"'.encode(), 'UNSEEN'), self.mailbox.calls)
 
     async def test_state_and_move_require_fresh_exact_references(self):
         state = await self.call('set_message_state', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
@@ -108,3 +111,20 @@ class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
             'reference_account': 'me@ukr.net', 'mailbox': 'Inbox', 'uid': 5, 'uidvalidity': 9,
             'to': ['a@example.com']}))[0].text)
         self.assertIn('10 MiB', result['error'])
+
+    async def test_forward_rejects_truncated_original_and_warns_when_bcc_is_preserved(self):
+        server = FastMCP('forward fidelity'); store = register_draft_tools(server)
+        raw = b'Subject: S\r\nBcc: hidden@example.com\r\n\r\nbody'
+        class Box:
+            declared = len(raw)
+            def uid(self, *args): return 'OK', [(f'1 (UID 5 RFC822.SIZE {self.declared})'.encode(), raw)]
+            def logout(self): pass
+        box = Box()
+        register_forward_tool(server, store, lambda a, m: (box, 9), lambda exc: {'error': 'redacted'})
+        args = {'account': 'me@ukr.net', 'reference_account': 'me@ukr.net', 'mailbox': 'Inbox',
+                'uid': 5, 'uidvalidity': 9, 'to': ['a@example.com']}
+        result = json.loads((await server.call_tool('prepare_forward', args))[0].text)
+        self.assertIn('Bcc', result['attachments'][0]['privacy_warning'])
+        box.declared += 1
+        rejected = json.loads((await server.call_tool('prepare_forward', args))[0].text)
+        self.assertIn('10 MiB', rejected['error'])

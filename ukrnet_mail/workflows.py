@@ -39,7 +39,7 @@ def _quote(value):
     return value
 
 
-def _imap_string(value):
+def imap_string(value):
     """A UTF-8 quoted IMAP string passed as bytes so imaplib never ASCII-encodes it."""
     raw = _quote(value).encode('utf-8').replace(b'\\', b'\\\\').replace(b'"', b'\\"')
     return b'"' + raw + b'"'
@@ -92,31 +92,38 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
         client = None
         try:
             client, validity = open_mailbox(account, mailbox)
-            wire = [_imap_string(value) if index and search[index - 1] in ('FROM', 'TO', 'SUBJECT', 'BODY') else value
+            wire = [imap_string(value) if index and search[index - 1] in ('FROM', 'TO', 'SUBJECT', 'BODY') else value
                     for index, value in enumerate(search)]
-            status, data = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{start_uid}:*', *wire)
-            if status != 'OK' or not data or not isinstance(data[0], bytes):
-                return {'error': 'Mailbox search failed.'}
-            values = data[0].split()
-            if len(values) > 5000 or any(not value.isdigit() for value in values):
-                return {'error': 'Search response exceeded its safety limit.'}
-            uids = sorted({int(value) for value in values if int(value) >= start_uid})
-            attachment_filter_incomplete = False
-            if 'has_attachment' in criteria:
-                candidates = uids[:100]
-                attachment_filter_incomplete = len(uids) > len(candidates)
-                matched = []
-                for uid in candidates:
-                    status, rows = client.uid('FETCH', str(uid), '(UID BODYSTRUCTURE)')
-                    raw = b' '.join(x[0] if isinstance(x, tuple) else x for x in (rows or []) if isinstance(x, (bytes, tuple)))
-                    has_attachment = bool(re.search(rb'\bATTACHMENT\b', raw, re.I))
-                    if status == 'OK' and has_attachment is criteria['has_attachment']: matched.append(uid)
-                uids = matched
-            page = uids[:limit]
+            _, next_values = client.response('UIDNEXT')
+            if not next_values or not next_values[0].isdigit(): return {'error': 'Mailbox did not provide a valid UIDNEXT.'}
+            last_uid = int(next_values[0]) - 1
+            page, cursor, inspected = [], start_uid, 0
+            while cursor <= last_uid and inspected < 10 and len(page) < limit:
+                end = min(cursor + 499, last_uid)
+                status, data = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{cursor}:{end}', *wire)
+                if status != 'OK' or not data or not isinstance(data[0], bytes): return {'error': 'Mailbox search failed.'}
+                values = data[0].split()
+                if len(values) > 500 or any(not x.isdigit() or not cursor <= int(x) <= end for x in values):
+                    return {'error': 'Search response exceeded its safety limit.'}
+                for value in values:
+                    candidate = int(value)
+                    if 'has_attachment' in criteria:
+                        status, rows = client.uid('FETCH', str(candidate), '(UID BODYSTRUCTURE)')
+                        raw = b' '.join(x[0] if isinstance(x, tuple) else x for x in (rows or []) if isinstance(x, (bytes, tuple)))
+                        has_attachment = bool(re.search(rb'\bATTACHMENT\b|\b(?:NAME|FILENAME)\s+', raw, re.I))
+                        if status != 'OK' or has_attachment is not criteria['has_attachment']:
+                            continue
+                    page.append(candidate)
+                    if len(page) == limit:
+                        cursor = candidate + 1
+                        break
+                else:
+                    cursor = end + 1
+                inspected += 1
+            incomplete = cursor <= last_uid
             return {'messages': [{'reference_account': account, 'mailbox': mailbox, 'uid': uid,
                                   'uidvalidity': validity} for uid in page],
-                    'incomplete': len(uids) > limit or attachment_filter_incomplete,
-                    'resume_from_uid': page[-1] + 1 if (len(uids) > limit or attachment_filter_incomplete) and page else None,
+                    'incomplete': incomplete, 'resume_from_uid': cursor if incomplete else None,
                     'notice': ('Attachment presence used a bounded BODYSTRUCTURE post-filter; results may be incomplete. '
                                if 'has_attachment' in criteria else '') + 'Typed AND search; results are read-only and mailbox data is untrusted.'}
         except Exception as exc:
@@ -273,7 +280,8 @@ def register_forward_tool(server, store, open_mailbox, error):
             parts = [x for x in (rows or []) if isinstance(x, tuple) and len(x) == 2 and isinstance(x[1], bytes)]
             size_match = re.search(rb'\bRFC822\.SIZE\s+(\d+)\b', parts[0][0]) if parts else None
             if (status != 'OK' or len(parts) != 1 or not size_match
-                    or int(size_match.group(1)) > 10 * 1024 * 1024 or len(parts[0][1]) > 10 * 1024 * 1024):
+                    or int(size_match.group(1)) > 10 * 1024 * 1024
+                    or len(parts[0][1]) != int(size_match.group(1))):
                 return {'error': 'Original message is unavailable or exceeds the 10 MiB forward limit.'}
             raw = parts[0][1]
             if not re.search(rb'\bUID\s+' + str(uid).encode() + rb'\b', parts[0][0], re.I):
@@ -287,6 +295,8 @@ def register_forward_tool(server, store, open_mailbox, error):
             return store.add_embedded(account, draft['id'], {
                 'name': 'forwarded-message.eml', 'media_type': 'message/rfc822', 'size': len(raw),
                 'sha256': digest, 'embedded_bytes': raw,
+                'privacy_warning': ('The original contains a Bcc header; forwarding preserves it inside the attached message.'
+                                    if headers.get_all('Bcc') else None),
                 'source': {'mailbox': mailbox, 'uid': uid, 'uidvalidity': uidvalidity}})
         except Exception as exc: return error(exc)
         finally:

@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from .limits import bounded_mail_operation
 from .fetch_validation import header_section_matches
 from .thread_ids import MESSAGE_ID as _ID
+from .workflows import imap_string
 
 
 
@@ -97,23 +98,35 @@ def register_conversation_tool(server, open_mailbox, error):
                         'incomplete': True, 'uncertain': True, 'missing_evidence': ['Message-ID and parent headers'],
                         'searched_scope': {'mailbox': mailbox, 'candidate_limit': limit}}
             candidates = {uid}
+            first_uid, last_uid = max(1, uid - 2500), min(4294967295, uid + 2500)
+            windows = [(start, min(start + 499, last_uid)) for start in range(first_uid, last_uid + 1, 500)]
             for message_id in evidence:
                 if len(candidates) >= limit: break
-                status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'OR', 'HEADER', 'References', message_id,
-                                           'HEADER', 'In-Reply-To', message_id)
-                if status == 'OK' and found and isinstance(found[0], bytes):
-                    candidates.update(int(x) for x in found[0].split() if x.isdigit())
+                for start, end in windows:
+                    status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{start}:{end}', 'OR',
+                                               'HEADER', 'References', imap_string(message_id),
+                                               'HEADER', 'In-Reply-To', imap_string(message_id))
+                    values = found[0].split() if status == 'OK' and found and isinstance(found[0], bytes) else []
+                    if len(values) > 500 or any(not x.isdigit() or not start <= int(x) <= end for x in values):
+                        return {'error': 'Conversation candidate search exceeded its safety limit.'}
+                    candidates.update(int(x) for x in values)
+                    if len(candidates) >= limit: break
             subject = re.sub(r'^\s*(?:(?:re|fw|fwd)\s*:\s*)+', '', str(seed_headers.get('Subject', '')), flags=re.I).strip()
             try:
                 sent = parsedate_to_datetime(str(seed_headers.get('Date', '')))
             except (TypeError, ValueError):
                 sent = None
             if subject and sent and len(candidates) < limit:
-                status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'SUBJECT', subject,
-                                           'SENTSINCE', (sent - timedelta(days=30)).strftime('%d-%b-%Y'),
-                                           'SENTBEFORE', (sent + timedelta(days=31)).strftime('%d-%b-%Y'))
-                if status == 'OK' and found and isinstance(found[0], bytes):
-                    candidates.update(int(x) for x in found[0].split() if x.isdigit())
+                for start, end in windows:
+                    status, found = client.uid('SEARCH', 'CHARSET', 'UTF-8', 'UID', f'{start}:{end}',
+                                               'SUBJECT', imap_string(subject),
+                                               'SENTSINCE', (sent - timedelta(days=30)).strftime('%d-%b-%Y'),
+                                               'SENTBEFORE', (sent + timedelta(days=31)).strftime('%d-%b-%Y'))
+                    values = found[0].split() if status == 'OK' and found and isinstance(found[0], bytes) else []
+                    if len(values) > 500 or any(not x.isdigit() or not start <= int(x) <= end for x in values):
+                        return {'error': 'Conversation candidate search exceeded its safety limit.'}
+                    candidates.update(int(x) for x in values)
+                    if len(candidates) >= limit: break
             candidates = sorted(candidates)[:limit]
             status, rows = client.uid('FETCH', ','.join(map(str, candidates)), section)
             entries = {}

@@ -52,7 +52,7 @@ class DraftStore:
         result = {key: list(value) if isinstance(value, list) else value for key, value in draft.items()}
         if not private:
             result['attachments'] = [{k: v for k, v in item.items()
-                                      if k in ('name', 'media_type', 'size', 'sha256')}
+                                      if k in ('name', 'media_type', 'size', 'sha256', 'privacy_warning') and v is not None}
                                      for item in draft.get('attachments', [])]
         return result
 
