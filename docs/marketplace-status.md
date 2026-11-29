@@ -1,6 +1,6 @@
 # Marketplace research and status
 
-Last checked: 2026-11-28. The project has a public GitHub repository, an MIT license, an experimental Codex plugin, a public Git-backed catalog on the v0.1.1 tag, and a published v0.1.1 GitHub Release with assets. v0.1.2 is a release candidate and is not promoted yet. The public vendor directories below have no live listing. Do not advertise sending as available in marketplace materials. Recheck vendor rules and account permissions before taking any publication action.
+Last checked: 2026-11-29. The project has a public GitHub repository, an MIT license, an experimental Codex plugin, a public Git-backed catalog on the v0.1.1 tag, and a published v0.1.1 GitHub Release with assets. v0.1.2 is a release candidate and is not promoted yet. The public vendor directories below have no live listing. Do not advertise sending as available in marketplace materials. Recheck vendor rules and account permissions before taking any publication action.
 
 Ticket 09 records a fresh macOS arm64 wheel installation and a Codex app-server connection using simulated IMAP, as well as earlier approval tests with simulated SMTP. It does not establish marketplace installation or real-provider behavior. Ticket 10 remains open and blocks publication. Claude and Cursor validation was deferred by the user; do not claim those distribution channels have been tested.
 
@@ -15,6 +15,19 @@ A separate temporary installation from a clean local catalog was tested through 
 **Public OpenAI Plugin Directory — local MCP submission requires prior partner approval and organization allowlisting.** OpenAI's desktop-only documentation says local MCP submissions are limited to approved partners and instructs submitters to obtain allowlisting through an OpenAI representative before submitting. Approved desktop-only plugins are installed from the ChatGPT desktop app and invoked in locally running threads. The documented route uploads a ZIP with the server, its dependencies and stdio configuration, selecting “Skills only”; standard submission access and developer/business identity verification still apply. Approval, a suitable representative, submitting organization access, and allowlisting for this project are **unknown and unverified**. [Desktop-only submission requirements](https://developers.openai.com/plugins/deploy/desktop-only)
 
 After allowlisting, OpenAI requires review information, policy attestations and review; an approved plugin is published from the portal, not simply by submitting. Reviewer credentials, when needed, must be supplied separately using a dedicated test account and sample data. [OpenAI submission and publishing](https://developers.openai.com/plugins/deploy/submission). The remote HTTPS submission path is not a workaround for this local-only architecture; it requires an accessible production endpoint and additional review, and would require a different architecture and privacy review. [OpenAI remote MCP review requirements](https://developers.openai.com/plugins/deploy/app-review)
+
+There is also a separate product-authorization blocker. The current directory guidelines state that OpenAI cannot approve plugins whose primary purpose is an unofficial connector to a third-party service. This project is intentionally described as an independent community integration and has no recorded authorization from UKR.NET. Do not submit it as a public-directory candidate unless UKR.NET authorization is documented and OpenAI confirms that the authorized integration is eligible. [OpenAI plugin guidelines, third-party integrations](https://developers.openai.com/plugins/plugin-guidelines#35-third-party-content-and-integrations)
+
+The checked-in package is suitable for the Git-backed community channel but is not a public-directory submission ZIP. The current public-directory gaps are:
+
+- the submitting organization has not been identified, verified or allowlisted for local MCP submissions;
+- UKR.NET authorization has not been recorded;
+- `mcp.json` launches through `uv`, while the desktop-only rules require the server and its dependencies in the submitted package;
+- listing metadata does not include the required support, privacy-policy and terms-of-service URLs or packaged square icons;
+- the required five positive and three negative MCP review cases, reviewer-accessible demo recording and dedicated reviewer account have not been prepared;
+- no clean install of a self-contained desktop-only ZIP has been performed.
+
+Treat those as sequential gates. Publisher and product eligibility come first; investing in a vendored runtime, legal pages, visual assets, review credentials or a demo package before both are confirmed would not make the plugin submitable.
 
 ## Anthropic: Claude Code and Claude Desktop
 
