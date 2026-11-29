@@ -1,0 +1,125 @@
+name: Approved release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (vMAJOR.MINOR.PATCH)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" "origin/$DEFAULT_BRANCH"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+  tests:
+    needs: resolve
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ needs.resolve.outputs.commit }}
+  build:
+    needs: [resolve, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install build twine
+      - run: python -m build && python -m twine check dist/*
+      - name: Smoke-test both release distributions
+        run: |
+          python -m venv /tmp/release-wheel
+          /tmp/release-wheel/bin/pip install dist/*.whl
+          python -m venv /tmp/release-source
+          /tmp/release-source/bin/pip install dist/*.tar.gz
+          cd /tmp
+          /tmp/release-wheel/bin/ukrnet-mail --help
+          /tmp/release-wheel/bin/ukrnet-mail-setup --help
+          /tmp/release-source/bin/ukrnet-mail --help
+          /tmp/release-source/bin/ukrnet-mail-setup --help
+      - name: Verify version, metadata and notes
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python - <<'PY'
+          import email, hashlib, os, pathlib, re, tarfile, tomllib, zipfile
+          tag = os.environ['TAG']
+          project = tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']
+          version = project['version']
+          assert tag == 'v' + version, 'Tag and project version differ'
+          notes = pathlib.Path('release-notes', tag + '.md')
+          assert re.search(r'^# ' + re.escape(tag) + r'\s*$', notes.read_text(), re.M), 'Release notes heading differs'
+          name = re.sub(r'[-_.]+', '_', project['name']).lower()
+          expected = {f'{name}-{version}-py3-none-any.whl', f'{name}-{version}.tar.gz'}
+          files = list(pathlib.Path('dist').iterdir())
+          assert {p.name for p in files} == expected and all(p.is_file() for p in files), 'Unexpected distribution files'
+          for p in files:
+              if p.suffix == '.whl':
+                  with zipfile.ZipFile(p) as z:
+                      metadata = z.read(f'{name}-{version}.dist-info/METADATA')
+              else:
+                  with tarfile.open(p, 'r:gz') as t:
+                      metadata = t.extractfile(f'{name}-{version}/PKG-INFO').read()
+              data = email.message_from_bytes(metadata)
+              assert re.sub(r'[-_.]+', '_', data.get('Name', '')).lower() == name and data.get('Version') == version, f'Invalid metadata: {p}'
+          pathlib.Path('SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(files)))
+          PY
+          cp "release-notes/$TAG.md" release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ inputs.tag }}
+          path: |
+            dist/*
+            SHA256SUMS
+            release-notes.md
+          if-no-files-found: error
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ inputs.tag }}
+      - name: Verify and publish approved artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          cd dist
+          sha256sum -c ../SHA256SUMS
+          cd ..
+          current=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          test "$current" = "$COMMIT"
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > release-tags.txt
+          if grep -Fxq -- "$TAG" release-tags.txt; then
+            echo 'A release already exists for this tag' >&2
+            exit 1
+          fi
+          gh release create "$TAG" dist/* SHA256SUMS --verify-tag --notes-file release-notes.md --title "$TAG"
