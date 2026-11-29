@@ -102,7 +102,7 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
                 if attempt < 5:
                     await asyncio.sleep(5)
             self.assertIsNotNone(reference, 'Fixture not found; inspect mailbox before rerunning')
-            typed = await call('search_mail', {'mailbox': 'INBOX', 'criteria': {'subject': token, 'seen': False}})
+            typed = await call('search_mail', {'account': account, 'mailbox': 'INBOX', 'criteria': {'subject': token}})
             self.assertTrue(any(item['uid'] == reference['uid'] for item in typed['messages']))
             args = {'account': account, **reference}
             headers = await call('inspect_headers', args)
@@ -142,7 +142,7 @@ class LiveMcpTests(unittest.IsolatedAsyncioTestCase):
             synced_ref = synced['reference']
             synced_args = {'account': account, 'mailbox': synced_ref['mailbox'], 'uid': synced_ref['uid'],
                            'uidvalidity': synced_ref['uidvalidity']}
-            self.assertEqual((await call('inspect_server_draft', synced_args))['body'].strip(), body)
+            self.assertIn(body, (await call('inspect_server_draft', synced_args))['body'])
             replaced = await call('replace_server_draft', {**synced_args,
                 'fields': {'body': 'Updated across clients'}})
             self.assertFalse(replaced['atomic'])

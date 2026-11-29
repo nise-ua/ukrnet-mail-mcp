@@ -195,7 +195,8 @@ def register_workflow_tools(server, open_mailbox, error, folder_resolver):
             for uid in uids:
                 status, response = client.uid('MOVE', str(uid), destination)
                 code, mapping_values = client.response('COPYUID') if status == 'OK' else (None, None)
-                mapping = b' '.join(mapping_values or []).decode('ascii', 'replace') if code else None
+                mapping_bytes = b' '.join(value for value in (mapping_values or []) if isinstance(value, bytes)) if code else b''
+                mapping = mapping_bytes.decode('ascii', 'replace') or None
                 outcomes.append({'uid': uid, 'ok': status == 'OK', 'destination': destination,
                                  'mapping': mapping,
                                  'destination_uncertain': status == 'OK' and mapping is None})

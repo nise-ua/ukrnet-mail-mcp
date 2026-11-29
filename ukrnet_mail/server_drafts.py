@@ -31,15 +31,21 @@ def _message(account, fields):
     return msg
 
 
-def _append_ref(client, account, mailbox, message):
+def _append_ref(client, account, mailbox, message, uidvalidity=None):
     status, data = client.append(mailbox, '(\\Draft)', None, message.as_bytes(policy=policy.SMTP))
     if status != 'OK': return {'error': 'Draft append failed; no success is claimed.'}
     code, values = client.response('APPENDUID')
-    blob = b' '.join(values or []) if code else b''
+    blob = b' '.join(value for value in (values or []) if isinstance(value, bytes)) if code else b''
     match = re.search(rb'(\d+)\s+(\d+)', blob)
     if not match:
-        return {'error': 'Draft append may have succeeded but UIDPLUS did not provide a stable reference; inspect Drafts before retrying.',
-                'outcome_uncertain': True}
+        message_id = str(message.get('Message-ID', ''))
+        status, found = client.uid('SEARCH', None, 'HEADER', 'Message-ID', '"' + message_id.replace('"', '\\"') + '"')
+        uids = found[0].split() if status == 'OK' and found and isinstance(found[0], bytes) else []
+        if len(uids) != 1 or not uids[0].isdigit() or not uidvalidity:
+            return {'error': 'Draft append may have succeeded but no unique stable reference was resolved; inspect Drafts before retrying.',
+                    'outcome_uncertain': True}
+        return {'reference_account': account, 'mailbox': mailbox, 'uidvalidity': uidvalidity, 'uid': int(uids[0]),
+                'uidplus_mapping': False}
     return {'reference_account': account, 'mailbox': mailbox, 'uidvalidity': int(match.group(1)), 'uid': int(match.group(2))}
 
 
@@ -55,7 +61,8 @@ def _existing_fields(client, uid):
     body = msg.get_body(preferencelist=('plain',))
     return {'to': [str(x) for x in msg.get_all('To', [])], 'cc': [str(x) for x in msg.get_all('Cc', [])],
             'bcc': [str(x) for x in msg.get_all('Bcc', [])], 'subject': str(msg.get('Subject', '')),
-            'body': body.get_content() if body else '', 'in_reply_to': str(msg.get('In-Reply-To', '')),
+            'body': body.get_content() if body else (msg.get_content() if not msg.is_multipart() else ''),
+            'in_reply_to': str(msg.get('In-Reply-To', '')),
             'references': str(msg.get('References', ''))}
 
 
@@ -78,8 +85,8 @@ def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
         except (ValueError, TypeError) as exc: return {'error': str(exc)}
         client = None
         try:
-            client, _ = open_mailbox(account, mailbox, readonly=False)
-            ref = _append_ref(client, account, mailbox, message)
+            client, validity = open_mailbox(account, mailbox, readonly=False)
+            ref = _append_ref(client, account, mailbox, message, validity)
             return {'storage': 'server-backed', 'reference': ref, 'subject': str(message['Subject'])} if 'error' not in ref else ref
         except Exception as exc: return error(exc)
         finally:
@@ -124,7 +131,8 @@ def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
                     or b'\\DRAFT' not in metadata.upper()):
                 return {'error': 'Draft unavailable or too large.'}
             msg = BytesParser(policy=policy.default).parsebytes(parts[0][1])
-            body = msg.get_body(preferencelist=('plain',)); text = body.get_content() if body else ''
+            body = msg.get_body(preferencelist=('plain',))
+            text = body.get_content() if body else (msg.get_content() if not msg.is_multipart() else '')
             return {'storage': 'server-backed', 'reference': {'reference_account': account, 'mailbox': mailbox,
                     'uid': uid, 'uidvalidity': current}, 'to': [str(x) for x in msg.get_all('To', [])],
                     'cc': [str(x) for x in msg.get_all('Cc', [])], 'bcc': [str(x) for x in msg.get_all('Bcc', [])],
@@ -147,7 +155,7 @@ def register_server_draft_tools(server, open_mailbox, error, folder_resolver):
             existing = _existing_fields(client, uid)
             existing.update(fields)
             message = _message(account, existing)
-            replacement = _append_ref(client, account, mailbox, message)
+            replacement = _append_ref(client, account, mailbox, message, current)
             if 'error' in replacement: return replacement
             status, _ = client.uid('STORE', str(uid), '+FLAGS.SILENT', '(\\Deleted)')
             expunge, _ = client.uid('EXPUNGE', str(uid)) if status == 'OK' else ('NO', None)

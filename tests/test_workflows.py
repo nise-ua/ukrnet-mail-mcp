@@ -87,6 +87,16 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['outcomes'][1]['ok'])
         self.assertIn('SEEN', result['outcomes'][1]['failure'])
 
+    async def test_move_rejects_stale_references_and_reports_mixed_uid_outcomes(self):
+        stale = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=41,
+                                uids=[7], destination='Trash')
+        self.assertIn('Stale', stale['error'])
+        original = self.mailbox.uid
+        self.mailbox.uid = lambda command, *args: ('NO', [b'gone']) if command == 'MOVE' and args[0] == '8' else original(command, *args)
+        moved = await self.call('move_messages', account='me@ukr.net', mailbox='Inbox', uidvalidity=42,
+                                uids=[7, 8], destination='Trash')
+        self.assertEqual([item['ok'] for item in moved['outcomes']], [True, False])
+
 
 class AttachmentAndForwardTests(unittest.IsolatedAsyncioTestCase):
     async def test_attachment_metadata_is_reviewable_and_payload_is_revalidated(self):

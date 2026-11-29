@@ -36,6 +36,14 @@ class ServerDraftTests(unittest.IsolatedAsyncioTestCase):
         listed = await self.call('list_server_drafts', account='me@ukr.net')
         self.assertEqual([x['uid'] for x in listed['drafts']], [3, 9])
 
+    async def test_create_resolves_unique_message_id_when_provider_omits_appenduid(self):
+        self.box.response = lambda name: ('APPENDUID', [None])
+        original_uid = self.box.uid
+        self.box.uid = lambda command, *args: ('OK', [b'12']) if command == 'SEARCH' else original_uid(command, *args)
+        created = await self.call('create_server_draft', account='me@ukr.net', fields={'subject': 'fallback'})
+        self.assertEqual(created['reference']['uid'], 12)
+        self.assertFalse(created['reference']['uidplus_mapping'])
+
     async def test_replace_appends_before_exact_uid_expunge_and_reports_non_atomicity(self):
         result = await self.call('replace_server_draft', account='me@ukr.net', mailbox='Drafts', uid=3,
                                  uidvalidity=42, fields={'subject': 'new'})
