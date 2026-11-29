@@ -1,18 +1,27 @@
 # UKR.NET Mail MCP (early development)
 
-This early-development local MCP server can list folders, search and read selected messages, and create local drafts. Sending is disabled by default. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Some provider behavior has been verified with a dedicated account; final marketplace installation and other client checks remain incomplete. This is not a released plugin or a public directory listing.
+This early-development local MCP server can list folders, search and read selected messages, and create local drafts. Sending is disabled by default. Folder names are returned as raw IMAP LIST responses, and non-ASCII names may use IMAP modified UTF-7. Some provider behavior has been verified with a dedicated account; the Codex community marketplace has been tested on macOS arm64.
 
 ## Install via marketplace
 
-**Marketplace installation is not available yet.** An experimental package and catalog are being prepared, but no versioned marketplace release or directory listing is live. To try the server now, follow [Local setup](#local-setup) and [Connect an MCP client](#connect-an-mcp-client).
+The [UKR.NET Mail community marketplace](https://github.com/nise-ua/ukrnet-mail-mcp/blob/main/.claude-plugin/marketplace.json) offers version [0.1.0](https://github.com/nise-ua/ukrnet-mail-mcp/tree/v0.1.0) for local Codex on macOS arm64. Install Python 3.10 or newer and [uv](https://docs.astral.sh/uv/getting-started/installation/), and make `uv` available on Codex's PATH. The first launch downloads dependencies.
 
-Once a validated Codex marketplace and plugin package are published, installation is expected to involve:
+```sh
+codex plugin marketplace add nise-ua/ukrnet-mail-mcp
+codex plugin add ukrnet-mail@ukrnet-mail-community --json
+```
 
-1. Registering the published marketplace source with `codex plugin marketplace add <marketplace-source>`.
-2. Opening the Codex plugin browser and installing the UKR.NET Mail plugin.
-3. Completing the local UKR.NET account setup and starting a new local session.
+Enable external app access in UKR.NET and create an application password. Substitute the install result's `installedPath` in the following command. The masked prompt saves the password in macOS Keychain. If you already configured that account in Keychain, it can be reused.
 
-The marketplace source and package are not available yet, so these are not runnable installation instructions. See [CLIENTS.md](CLIENTS.md) for the current status.
+```sh
+uv run --locked --project "/path/from/installedPath" ukrnet-mail-setup connect
+```
+
+Start a fresh local Codex session and ask the plugin to list folders for your full `@ukr.net` address. Keep the application password out of the conversation and client configuration. Folder listing was verified on Codex CLI and app-server 0.171.0-alpha.13.2 with Python 3.13 and macOS arm64. If first launch fails with an incomplete Python environment, remove the plugin and reinstall it before starting a fresh session.
+
+To update, run `codex plugin marketplace upgrade ukrnet-mail-community`, then repeat the install command. To uninstall, run `codex plugin remove ukrnet-mail@ukrnet-mail-community`. You can also remove the catalog with `codex plugin marketplace remove ukrnet-mail-community`. To remove the saved password, run the setup command with `disconnect` before uninstalling, and revoke it in UKR.NET.
+
+The OpenAI public directory, Claude marketplaces and Cursor Marketplace are currently unavailable for this package. See [marketplace status](docs/marketplace-status.md) and [manual local setup](#local-setup).
 
 ## What this is for
 

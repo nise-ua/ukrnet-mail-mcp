@@ -29,7 +29,7 @@ Restart or open a new local Codex session and check whether its MCP tools list i
 
 ### Community marketplace status
 
-There is currently no published community marketplace or verified plugin package for this project. Do not substitute the repository URL into marketplace installation commands and assume it works. Once a real public Git-backed marketplace, valid plugin manifest and versioned release exist and are validated, users will first register the actual source with `codex plugin marketplace add <marketplace-source>`, then use the plugin browser to install the plugin, and start a new session. Marketplace registration is separate from installation and does not imply a listing in the public directory. See [OpenAI's marketplace packaging guide](https://developers.openai.com/plugins/build/plugins).
+The public Git-backed Codex community marketplace installs the tagged package on macOS arm64. See the [verified installation and setup steps](README.md#install-via-marketplace) and [marketplace status](docs/marketplace-status.md) for the tested versions and channel availability.
 
 ## Claude Code local MCP
 
